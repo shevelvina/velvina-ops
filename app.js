@@ -1,4 +1,4 @@
-import * as S from './store.js?v=23';
+import * as S from './store.js?v=24';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -781,13 +781,13 @@ function gate(html) {
 }
 // Bosta zones (pickup: Cairo). cost = small parcel delivery incl. 14% VAT, from Bosta pricing plan on 2026-11-28
 const ZONES = [
-  { key:'cairo', name:'القاهرة والجيزة', cost:111, def:110, govs:['القاهرة','الجيزة'] },
-  { key:'alex', name:'الإسكندرية والبحيرة', cost:116, def:115, govs:['الإسكندرية','البحيرة'] },
+  { key:'cairo', name:'القاهرة والجيزة', cost:111, def:111, govs:['القاهرة','الجيزة'] },
+  { key:'alex', name:'الإسكندرية والبحيرة', cost:116, def:116, govs:['الإسكندرية','البحيرة'] },
   { key:'delta', name:'الدلتا والقناة', cost:125, def:125, govs:['القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس'] },
-  { key:'nup', name:'شمال الصعيد', cost:141, def:140, govs:['الفيوم','بني سويف','المنيا','أسيوط'] },
+  { key:'nup', name:'شمال الصعيد', cost:141, def:141, govs:['الفيوم','بني سويف','المنيا','أسيوط'] },
   { key:'sup', name:'جنوب الصعيد', cost:160, def:160, govs:['سوهاج','قنا','الأقصر','أسوان','البحر الأحمر'] },
-  { key:'coast', name:'الساحل الشمالي', cost:164, def:165, govs:['مطروح'] },
-  { key:'sinai', name:'سيناء والوادي الجديد', cost:182, def:180, govs:['شمال سيناء','جنوب سيناء','الوادي الجديد'] },
+  { key:'coast', name:'الساحل الشمالي', cost:164, def:164, govs:['مطروح'] },
+  { key:'sinai', name:'سيناء والوادي الجديد', cost:182, def:182, govs:['شمال سيناء','جنوب سيناء','الوادي الجديد'] },
 ];
 const OWNER = 'shevelvina@gmail.com';   // permanent admin (also enforced in the database)
 const locked = e => [OWNER, S.auth().member?.email].includes(String(e).toLowerCase());
