@@ -489,3 +489,12 @@ th{position:static}
 .head p{display:none}
 .m-head p{display:none}
 .bosta-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px}
+/* shipping zones */
+.zones{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.zone{padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.z-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.z-h b{font-weight:500;font-size:13px}
+.z-cost{font-size:11px;color:var(--text-3)}
+.z-g{font-size:11.5px;color:var(--text-2);line-height:1.6;flex:1}
+.z-f{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.z-f input{width:80px;padding:5px 8px;text-align:center}

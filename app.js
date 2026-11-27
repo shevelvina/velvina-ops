@@ -1,4 +1,4 @@
-import * as S from './store.js?v=22';
+import * as S from './store.js?v=23';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -143,15 +143,16 @@ const views = {
         ${kpi('في الطريق', inFlight.filter(o=>o.status!=='failed').length, 'مع Bosta دلوقتي')}
         ${kpi('فشل التوصيل', inFlight.filter(o=>o.status==='failed').length, 'محتاج تواصل مع العميلة', { alert: inFlight.some(o=>o.status==='failed') })}
         ${kpi('نسبة المرتجع', `<span class="num">${rate}%</span>`, `${returned.length} من ${delivered + returned.length} شحنة`)}
-        ${kpi('أسعار المحافظات', `<span class="num">${filled}/${d.rates.length}</span>`, filled < d.rates.length ? 'لسه مستنيين شيت Bosta' : 'كاملة')}
+        ${kpi('أرخص شحن', egp(Math.min(...ZONES.map(z => (d.settings.zoneFees||{})[z.key] ?? z.def))), 'القاهرة والجيزة')}
       </div>
       <h2>شحنات شغالة <span class="n">${inFlight.length}</span></h2>${ordersTable(inFlight, { emptyT:'مفيش شحنات في الطريق' })}
       <h2>المرتجع <span class="n">${returned.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
       ${ordersTable(returned, { emptyT:'مفيش مرتجعات' })}
-      <h2>أسعار الشحن لكل محافظة<span class="grow"></span><span class="note">مجاني من ${egp(d.settings.freeOver)} وطالع</span></h2>
-      <div class="card table"><table><thead><tr><th>المحافظة</th><th class="end" style="width:180px">السعر</th></tr></thead><tbody>
-      ${d.rates.map(r => `<tr><td>${r.gov}</td><td class="end"><input class="rate num" data-gov="${r.gov}" type="number" min="0" value="${r.fee ?? ''}" placeholder="—" style="max-width:120px;text-align:center"></td></tr>`).join('')}
-      </tbody></table></div>`;
+      <h2>الشحن حسب المنطقة<span class="grow"></span><span class="note">مجاني من ${egp(d.settings.freeOver)} · أسعار Bosta حجم صغير شاملة الضريبة</span></h2>
+      <div class="zones">${ZONES.map(z => { const fee = (d.settings.zoneFees || {})[z.key] ?? z.def;
+        return `<div class="card zone"><div class="z-h"><b>${z.name}</b><span class="z-cost">Bosta ${egp(z.cost)}</span></div>
+          <div class="z-g">${z.govs.join('، ')}</div>
+          <label class="z-f"><span>على العميلة</span><input class="zfee num" data-z="${z.key}" type="number" min="0" value="${fee}" ${isAdminUser() ? '' : 'disabled'}><span>ج</span></label></div>`; }).join('')}</div>`;
   },
 
   inventory() {
@@ -726,7 +727,8 @@ function bind() {
     if (bt.status === 'arrived') { const n = prompt('الكمية اللي اتعدّت فعلًا؟', bt.qty); if (n === null) return; S.advanceBatch(bt.id, +n); }
     else S.advanceBatch(bt.id);
     render(); });
-  view.querySelectorAll('.rate').forEach(i => i.onchange = () => { S.setRate(i.dataset.gov, i.value); toast(`${i.dataset.gov} اتحفظت`); });
+  view.querySelectorAll('.zfee').forEach(i => i.onchange = () => { const z = ZONES.find(x => x.key === i.dataset.z);
+    const st = S.data().settings; st.zoneFees = { ...(st.zoneFees || {}), [z.key]: +i.value }; z.govs.forEach(g => S.setRate(g, i.value)); toast(`${z.name}: ${i.value} ج`); });
   view.querySelectorAll('.check input').forEach(c => c.onchange = () => { S.toggleCheck(+c.dataset.id); render(); });
   view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { ordersFilter = b.dataset.f; kf = -1; render(); });
   const qi = $('#q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -777,6 +779,16 @@ function gate(html) {
   const g = document.createElement('div'); g.className = 'gate'; g.innerHTML = `<div class="gate-box"><div class="brand" style="justify-content:center;padding:0 0 26px"><img class="logo-img" src="logo.png" alt="Velvina" style="height:34px"></div>${html}</div>`;
   document.body.append(g); return g;
 }
+// Bosta zones (pickup: Cairo). cost = small parcel delivery incl. 14% VAT, from Bosta pricing plan on 2026-11-28
+const ZONES = [
+  { key:'cairo', name:'القاهرة والجيزة', cost:111, def:110, govs:['القاهرة','الجيزة'] },
+  { key:'alex', name:'الإسكندرية والبحيرة', cost:116, def:115, govs:['الإسكندرية','البحيرة'] },
+  { key:'delta', name:'الدلتا والقناة', cost:125, def:125, govs:['القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس'] },
+  { key:'nup', name:'شمال الصعيد', cost:141, def:140, govs:['الفيوم','بني سويف','المنيا','أسيوط'] },
+  { key:'sup', name:'جنوب الصعيد', cost:160, def:160, govs:['سوهاج','قنا','الأقصر','أسوان','البحر الأحمر'] },
+  { key:'coast', name:'الساحل الشمالي', cost:164, def:165, govs:['مطروح'] },
+  { key:'sinai', name:'سيناء والوادي الجديد', cost:182, def:180, govs:['شمال سيناء','جنوب سيناء','الوادي الجديد'] },
+];
 const OWNER = 'shevelvina@gmail.com';   // permanent admin (also enforced in the database)
 const locked = e => [OWNER, S.auth().member?.email].includes(String(e).toLowerCase());
 const ADMIN_ONLY = ['team', 'checklist', 'audit'];
@@ -839,6 +851,8 @@ function boot() {
       render(); if (ev.collection === 'orders') toast('وصل تحديث جديد');
     });
   }
+  // fill missing governorate prices from the zone defaults (once)
+  if (isAdminUser()) ZONES.forEach(z => z.govs.forEach(g => { const r = S.data().rates?.find(x => x.gov === g); if (r && r.fee == null) S.setRate(g, (S.data().settings.zoneFees || {})[z.key] ?? z.def); }));
   window.addEventListener('hashchange', render);
   render();
 }
