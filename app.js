@@ -1,4 +1,4 @@
-import * as S from './store.js?v=21';
+import * as S from './store.js?v=22';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -338,12 +338,28 @@ function openDrawer(no) {
         <div><label class="f">المسؤول</label><input id="asg" value="${esc(o.assignee)}" placeholder="اسم الشخص"></div>
         ${pickup ? '' : `<div><label class="f">رقم شحنة Bosta</label><input id="trk" class="en" value="${esc(o.tracking)}" placeholder="—"></div>`}
       </div>
+      ${S.cloud && !pickup && (o.status === 'packing' || o.tracking) ? `<div class="bosta-row">
+        ${o.tracking ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://bosta.co/tracking-shipment/?track_num=${encodeURIComponent(o.tracking)}">تتبّع ${esc(o.tracking)}</a>
+          <button class="small" id="b-awb">البوليصة</button>${o.bostaState ? `<span class="tagx">Bosta ${o.bostaState}</span>` : ''}`
+        : `<button class="primary small" id="b-create">اعمل شحنة Bosta</button>`}</div>` : ''}
       ${next.includes('returned') ? `<label class="f">سبب المرتجع</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
       <div class="d-sec"><h4>السجل</h4><div class="log">${o.events.slice().reverse().map(e => `<div><span>${time(e.at)}</span><span>${S.STATUS[e.to]}${e.note?` · ${esc(e.note)}`:''}</span></div>`).join('')}</div></div>
     </div>
     ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
       ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}</div>` : ''}`;
   const persist = () => S.updateOrder(no, { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) });
+  const printAwb = async () => {
+    toast('بنجيب البوليصة…');
+    const { pdf } = await S.bostaCall('awb', no);
+    const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0));
+    window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
+  };
+  $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await printAwb(); } catch (err) { toast(err.message); } e.target.disabled = false; });
+  $('#b-create') && ($('#b-create').onclick = async e => {
+    if (!confirm(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid ? ` المندوب هيحصّل ${o.total} ج.` : ''}`)) return;
+    e.target.disabled = true; persist();
+    try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => toast(err.message)), 1500); }
+    catch (err) { toast(err.message); e.target.disabled = false; } });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
   $('#dx').onclick = () => { persist(); hideDrawer(); };

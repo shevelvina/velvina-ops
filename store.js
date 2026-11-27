@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=21';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=22';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -371,4 +371,12 @@ export async function auditList({ actor = '', collection = '', before = null, li
   if (before) q = q.lt('at', before);
   const { data, error } = await q;
   if (error) throw error; return data;
+}
+
+// Bosta (server function holds the API key)
+export async function bostaCall(action, no) {
+  const { data, error } = await sb.functions.invoke('bosta', { body: { action, no } });
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
 }

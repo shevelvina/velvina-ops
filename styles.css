@@ -488,3 +488,4 @@ th{position:static}
 /* no explanatory subtitles — the team knows the job */
 .head p{display:none}
 .m-head p{display:none}
+.bosta-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:12px}
