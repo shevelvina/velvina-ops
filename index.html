@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velvina Ops</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://api.fontshare.com/v2/css?f[]=gambetta@400i,500i&f[]=switzer@400,500,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=21">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img class="logo-img" src="logo.png" alt="Velvina"></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div class="me"><span class="av">ف</span><div><b>فريق Velvina</b><small>نسخة تجريبية · على الجهاز ده</small></div></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="top-actions" id="top-actions"></div>
+    </header>
+    <main id="view"></main>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"><div id="drawer-body"></div></aside>
+<dialog id="modal"><div id="modal-body"></div></dialog>
+<div class="toast" id="toast"></div>
+<div class="bulk" id="bulk"></div>
+<div class="cmdk" id="cmdk"><div class="cmdk-box" role="dialog" aria-label="أوامر">
+  <div class="cmdk-in"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input id="cmdk-q" placeholder="دوّر على أوردر، عميلة، صنف، أو اكتب أمر…" autocomplete="off"></div>
+  <div class="cmdk-list" id="cmdk-list"></div>
+  <div class="cmdk-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> تنقّل</span><span><kbd>↵</kbd> فتح</span><span><kbd>esc</kbd> قفل</span></div>
+</div></div>
+<script type="module" src="app.js?v=21"></script>
+</body>
+</html>

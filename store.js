@@ -1,0 +1,374 @@
+// Data layer. Works two ways:
+//  • config.js empty  → local demo, browser storage only
+//  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
+// The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=21';
+const KEY = 'velvina-ops-v1';
+export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+const seed = () => ({
+  items: [
+    { sku:'RC250', name:'Rose Cotton', kind:'product', price:480, stock:0, min:30 },
+    { sku:'WM250', name:'White Musk', kind:'product', price:480, stock:0, min:30 },
+    { sku:'WV250', name:'Warm Vanilla', kind:'product', price:480, stock:0, min:30 },
+    { sku:'TRIO', name:'The Trio', kind:'bundle', price:1290, stock:0, min:0 },
+    { sku:'PK-BOTTLE', name:'Bottle 250ml', kind:'packaging', stock:0, min:60 },
+    { sku:'PK-LABEL', name:'Label', kind:'packaging', stock:0, min:100 },
+    { sku:'PK-TRIOBOX', name:'Trio box', kind:'packaging', stock:0, min:20 },
+    { sku:'PK-CARD', name:'Thank-you card', kind:'packaging', stock:0, min:60 },
+    { sku:'PK-BAG', name:'Bag', kind:'packaging', stock:0, min:60 },
+  ],
+  // one unit of parent consumes these on packing
+  components: {
+    RC250: { 'PK-CARD':1, 'PK-BAG':1 },
+    WM250: { 'PK-CARD':1, 'PK-BAG':1 },
+    WV250: { 'PK-CARD':1, 'PK-BAG':1 },
+    TRIO:  { RC250:1, WM250:1, WV250:1, 'PK-TRIOBOX':1, 'PK-CARD':1, 'PK-BAG':1 },
+  },
+  orders: [], moves: [], batches: [],
+  rates: GOVS.map(g => ({ gov:g, fee:null })),
+  settings: { freeOver: 1000 },
+  checklist: CHECK.map((t,i) => ({ id:i+1, title:t[0], area:t[1], done:false })),
+  seq: { wa: 0, batch: 0 },
+});
+
+const GOVS = ['القاهرة','الجيزة','الإسكندرية','القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','البحيرة','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس','الفيوم','بني سويف','المنيا','أسيوط','سوهاج','قنا','الأقصر','أسوان','البحر الأحمر','مطروح','شمال سيناء','جنوب سيناء','الوادي الجديد'];
+
+const CHECK = [
+  ['حذف الـ customer التجريبي من Shopify','Shopify'],
+  ['نشر ثيم "Copy of Horizon"','Shopify'],
+  ['نشر النسخة العربي','Shopify'],
+  ['ترجمة Judge.me للعربي','Judge.me'],
+  ['ربط Bosta بـ Shopify','Bosta'],
+  ['ملء أسعار الشحن لكل محافظة من Bosta','Bosta'],
+  ['ربط xpay وتجربة دفع حقيقية','الدفع'],
+  ['تفعيل الدفع عند الاستلام','الدفع'],
+  ['استبدال صور Sleek المؤقتة (vtmp-hero / show / stat-1..3)','Shopify'],
+  ['تصحيح handles بتاعة White Musk وWarm Vanilla','Shopify'],
+  ['تعيين قالب trio لمنتج The Trio بعد نشر الثيم','Shopify'],
+  ['شرط الشحن المجاني فوق 1,000 ج','Shopify'],
+  ['تسعير The Trio بـ 1,290 ج','Shopify'],
+  ['نشر سياسة المرتجعات والاستبدال','المحتوى'],
+  ['تفعيل رقم واتساب Business','خدمة العملاء'],
+  ['تحديد مسؤول لكل دور في الفريق','الفريق'],
+  ['جرد أول دفعة من المصنع وإدخالها','المخزون'],
+  ['أوردر تجريبي كامل من أوله لآخره','الكل'],
+];
+
+let db;
+try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
+export const save = () => {
+  if (!cloud) { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
+  else schedulePush();
+};
+export const data = () => db;
+
+export const STATUS = {
+  new:'جديد', confirmed:'اتأكد', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
+  in_transit:'في الطريق', ready_pickup:'جاهز للاستلام', delivered:'اتسلم', cancelled:'اتلغى', failed:'فشل التوصيل', returned:'راجع',
+};
+export const NEXT = {
+  new:['confirmed','cancelled'], confirmed:['packing','cancelled'], packing:['handed_to_bosta'],
+  handed_to_bosta:['in_transit','failed'], in_transit:['delivered','failed'],
+  failed:['returned','in_transit'], delivered:['returned'], cancelled:[], returned:[],
+};
+// pickup orders skip Bosta: packing → ready → handed over in person
+const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup'], ready_pickup:['delivered','cancelled'], delivered:['returned'] };
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status];
+export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
+export const RETURN_REASONS = ['رفض الاستلام','مش بيرد','عنوان غلط','العميلة لغت','منتج تالف','أخرى'];
+export const govs = GOVS;
+
+export const item = sku => db.items.find(i => i.sku === sku);
+
+// expand order lines → stock consumption (bundle explodes into its parts)
+function consumption(lines) {
+  const out = {};
+  // products inside a bundle don't bring their own card/bag — the bundle's packaging covers it
+  const add = (sku, q, inBundle) => {
+    const comp = db.components[sku];
+    if (item(sku).kind !== 'bundle') out[sku] = (out[sku]||0) + q;
+    if (comp && !inBundle) for (const [c, n] of Object.entries(comp)) add(c, n*q, item(sku).kind === 'bundle');
+  };
+  lines.forEach(l => add(l.sku, l.qty, false));
+  return out;
+}
+
+function move(sku, delta, reason, ref) {
+  item(sku).stock += delta;
+  db.moves.unshift({ id: uid(), sku, delta, reason, ref, at: new Date().toISOString() });
+}
+
+export function shippingFee(subtotal, gov) {
+  if (subtotal >= db.settings.freeOver) return 0;
+  const r = db.rates.find(r => r.gov === gov);
+  return r && r.fee != null ? Number(r.fee) : 0;
+}
+
+export function createOrder({ source, delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
+  const subtotal = lines.reduce((s,l) => s + item(l.sku).price * l.qty, 0);
+  const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
+  if (delivery === 'pickup') { gov = gov || '—'; address = address || 'استلام من عندنا'; }
+  const no = source === 'whatsapp' ? 'WA-' + String(++db.seq.wa).padStart(4,'0') : '#' + (1000 + db.orders.length + 1);
+  const o = {
+    no, source, delivery, name, phone, gov, address, payment, notes: notes||'',
+    lines: lines.map(l => ({ ...l, price: item(l.sku).price })),
+    subtotal, fee, total: subtotal + fee, status:'new', paid: payment === 'xpay',
+    tracking:'', returnReason:'', assignee:'',
+    events:[{ to:'new', at:new Date().toISOString() }], createdAt:new Date().toISOString(),
+  };
+  db.orders.unshift(o); save(); return o;
+}
+
+export function setStatus(no, to, extra = {}) {
+  const o = db.orders.find(o => o.no === no);
+  if (!nextFor(o).includes(to)) throw new Error('انتقال غير مسموح');
+  // packed pickup order that never got collected: everything goes back on the shelf
+  if (to === 'cancelled' && o.status === 'ready_pickup')
+    for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);
+  // stock leaves when packing starts; comes back only when the parcel is physically back
+  if (to === 'packing') for (const [s,q] of Object.entries(consumption(o.lines))) move(s, -q, 'order', no);
+  if (to === 'returned' && ['failed','delivered'].includes(o.status))
+    for (const [s,q] of Object.entries(consumption(o.lines))) if (item(s).kind === 'product') move(s, q, 'return', no);
+  if (to === 'delivered') { o.deliveredAt = new Date().toISOString(); if (o.payment === 'cod') o.paid = true; }
+  Object.assign(o, extra);
+  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || '' });
+  o.status = to; save();
+}
+
+export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
+
+export function adjustStock(sku, delta, reason) { move(sku, delta, reason, 'يدوي'); save(); }
+
+export function addBatch({ sku, qty, supplier, expected, cost }) {
+  db.batches.unshift({ id: ++db.seq.batch, sku, qty:+qty, supplier, expected, cost: cost ? +cost : null, status:'ordered', at:new Date().toISOString() });
+  save();
+}
+export const BATCH = { ordered:'اتطلب', producing:'في التصنيع', arrived:'وصل', counted:'اتعد' };
+export function advanceBatch(id, countedQty) {
+  const b = db.batches.find(b => b.id === id);
+  const order = ['ordered','producing','arrived','counted'];
+  const nxt = order[order.indexOf(b.status)+1]; if (!nxt) return;
+  if (nxt === 'counted') { b.countedQty = countedQty ?? b.qty; move(b.sku, b.countedQty, 'batch', 'دفعة ' + b.id); }
+  b.status = nxt; save();
+}
+
+export function setRate(gov, fee) { db.rates.find(r => r.gov === gov).fee = fee === '' ? null : +fee; save(); }
+export function toggleCheck(id) { const c = db.checklist.find(c => c.id === id); c.done = !c.done; save(); }
+
+export function exportJSON() { return JSON.stringify(db, null, 2); }
+export function resetDemo() { if (cloud) throw new Error('مش متاح على النسخة المشتركة'); db = seed(); ensure(); }
+
+// ================= customers & customer service =================
+const TEMPLATES = [
+  ['confirm', 'تأكيد الأوردر', 'أهلًا {name} 🤍 معاكي Velvina.\nبنأكد أوردرك {no}: {items}\nالإجمالي {total} ج، {payment}.\nالعنوان: {address}\nنأكد ونبدأ التجهيز؟'],
+  ['shipped', 'اتشحن', 'أهلًا {name}، أوردرك {no} اتسلم لـ Bosta النهارده.\nرقم الشحنة: {tracking}\nهيوصلك خلال 2–4 أيام إن شاء الله.'],
+  ['pickup', 'جاهز للاستلام', 'أهلًا {name} 🤍 أوردرك {no} جاهز.\nتقدري تيجي تستلميه في الميعاد اللي يناسبك، قوليلنا إمتى.'],
+  ['delay', 'تأخير', 'أهلًا {name}، آسفين على التأخير في أوردر {no}.\nبنتابع مع Bosta وهنطمنك أول ما يتحرك.'],
+  ['failed', 'فشل التوصيل', 'أهلًا {name}، المندوب حاول يوصل أوردر {no} ومعرفش يوصلك.\nممكن تأكديلنا العنوان والميعاد المناسب؟'],
+  ['followup', 'متابعة بعد 14 يوم', 'أهلًا {name} 🤍\nبقالك أسبوعين مع {items}. حابين نطمن عليكي: إيه رأيك لحد دلوقتي؟\nولو حابة، تقييمك على الموقع بيفرق معانا جدًا.'],
+  ['return', 'المرتجع والاستبدال', 'أهلًا {name}، استلمنا طلبك بخصوص أوردر {no}.\nهنراجعه ونرد عليكي خلال 24 ساعة.'],
+];
+
+function ensure() {
+  db.custNotes ||= {};
+  db.templates ||= TEMPLATES.map(([id, title, body]) => ({ id, title, body }));
+  db.tickets ||= [];
+  db.followed ||= {};
+  db.seq.ticket ||= 0;
+  save();
+}
+ensure();
+
+export const normPhone = p => String(p || '').replace(/\D/g, '').replace(/^20/, '0');
+
+export function customers() {
+  const map = new Map();
+  for (const o of [...db.orders].reverse()) {           // oldest first
+    const k = normPhone(o.phone);
+    const c = map.get(k) || { phone: o.phone, key: k, name: o.name, gov: '', orders: [], spent: 0 };
+    c.name = o.name; if (o.delivery !== 'pickup' && o.gov) c.gov = o.gov;
+    c.orders.push(o);
+    if (o.status === 'delivered') c.spent += o.total;
+    map.set(k, c);
+  }
+  return [...map.values()].map(c => {
+    const delivered = c.orders.filter(o => o.status === 'delivered').length;
+    const refused = c.orders.filter(o => o.status === 'returned' && ['رفض الاستلام','مش بيرد'].includes(o.returnReason)).length;
+    const tags = [];
+    if (delivered >= 2) tags.push(['repeat', 'رجعت تشتري']);
+    if (c.spent >= 2000) tags.push(['vip', 'VIP']);
+    if (refused) tags.push(['risk', 'رفضت استلام']);
+    if (c.orders.length === 1) tags.push(['new', 'أول أوردر']);
+    return { ...c, delivered, refused, tags, last: c.orders.at(-1).createdAt, first: c.orders[0].createdAt, note: db.custNotes[c.key] || '' };
+  }).sort((a, b) => new Date(b.last) - new Date(a.last));
+}
+export function setCustNote(key, note) { db.custNotes[key] = note; save(); }
+
+export function fill(body, o) {
+  const items = o.lines.map(l => `${item(l.sku).name}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(' + ');
+  const v = { name: o.name.split(' ')[0], no: o.no, items, total: Number(o.total).toLocaleString('en-US'),
+    payment: o.payment === 'cod' ? 'الدفع عند الاستلام' : 'مدفوع أونلاين', address: o.delivery === 'pickup' ? 'استلام من عندنا' : `${o.address}، ${o.gov}`,
+    tracking: o.tracking || '—' };
+  return body.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+}
+export const waLink = (phone, text = '') => `https://wa.me/${normPhone(phone).replace(/^0/, '20')}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+export function updateTemplate(id, body) { db.templates.find(t => t.id === id).body = body; save(); }
+export const template = id => db.templates.find(t => t.id === id);
+
+// 14-day check-in
+export function followups() {
+  const now = Date.now();
+  return db.orders.filter(o => o.status === 'delivered' && o.deliveredAt).map(o => ({ o, d: Math.floor((now - new Date(o.deliveredAt)) / 864e5), done: db.followed[o.no] }));
+}
+export function markFollowed(no) { db.followed[no] = new Date().toISOString(); save(); }
+
+// returns / exchanges / complaints
+export const TICKET_TYPE = { return: 'مرتجع', exchange: 'استبدال', complaint: 'شكوى', question: 'استفسار' };
+export const TICKET = { open: 'مفتوح', approved: 'اتوافق عليه', received: 'المنتج وصلنا', resolved: 'اتقفل', rejected: 'مرفوض' };
+export const TICKET_NEXT = { open: ['approved', 'resolved', 'rejected'], approved: ['received', 'resolved'], received: ['resolved'], resolved: [], rejected: [] };
+export function addTicket({ orderNo, type, reason, note }) {
+  const o = db.orders.find(x => x.no === orderNo);
+  const t = { id: ++db.seq.ticket, orderNo, phone: o?.phone || '', name: o?.name || '', type, reason, note: note || '', status: 'open',
+    events: [{ to: 'open', at: new Date().toISOString() }], createdAt: new Date().toISOString() };
+  db.tickets.unshift(t); save(); return t;
+}
+export function advanceTicket(id, to, note = '') {
+  const t = db.tickets.find(x => x.id === id);
+  if (!TICKET_NEXT[t.status].includes(to)) throw new Error('انتقال غير مسموح');
+  t.status = to; t.events.push({ to, at: new Date().toISOString(), note }); save();
+}
+
+
+// ================= cloud sync (Supabase) =================
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id' };
+const MAP = ['custNotes', 'followed'];
+const ONE = ['settings', 'seq', 'components'];
+const SKU_ORDER = seed().items.map(i => i.sku);
+const SORT = {
+  items: (a, b) => SKU_ORDER.indexOf(a.sku) - SKU_ORDER.indexOf(b.sku),
+  orders: (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
+  moves: (a, b) => new Date(b.at) - new Date(a.at),
+  batches: (a, b) => b.id - a.id, tickets: (a, b) => b.id - a.id,
+  checklist: (a, b) => a.id - b.id, rates: (a, b) => GOVS.indexOf(a.gov) - GOVS.indexOf(b.gov),
+  templates: () => 0,
+};
+
+var sb = null, ready = false, snap = new Map(), pushTimer = null, session = null, member = null;  // var: save() can run before this line
+const listeners = new Set();
+export const onRemote = cb => listeners.add(cb);
+export const auth = () => ({ session, member });
+
+function toRecords(d) {
+  const out = new Map();
+  for (const [c, k] of Object.entries(ARR)) for (const x of d[c] || []) {
+    if (x[k] == null) x[k] = uid();
+    out.set(`${c}|${x[k]}`, { collection: c, id: String(x[k]), data: x });
+  }
+  for (const c of MAP) for (const [k, v] of Object.entries(d[c] || {})) out.set(`${c}|${k}`, { collection: c, id: k, data: { v } });
+  for (const c of ONE) out.set(`${c}|main`, { collection: c, id: 'main', data: d[c] });
+  return out;
+}
+function applyRecord(r) {
+  const c = r.collection;
+  if (ARR[c]) {
+    const k = ARR[c], list = db[c] ||= [], i = list.findIndex(x => String(x[k]) === r.id);
+    if (i >= 0) list[i] = r.data; else list.push(r.data);
+    list.sort(SORT[c]);
+  } else if (MAP.includes(c)) (db[c] ||= {})[r.id] = r.data.v;
+  else if (ONE.includes(c)) db[c] = r.data;
+  snap.set(`${c}|${r.id}`, JSON.stringify(r.data));
+}
+
+function schedulePush() {
+  if (!ready) return;
+  clearTimeout(pushTimer); pushTimer = setTimeout(push, 120);
+}
+async function push() {
+  const rows = [];
+  for (const [key, r] of toRecords(db)) {
+    const j = JSON.stringify(r.data);
+    if (snap.get(key) !== j) { rows.push({ collection: r.collection, id: r.id, data: r.data, updated_at: new Date().toISOString() }); snap.set(key, j); }
+  }
+  if (!rows.length) return;
+  const { error } = await sb.from('records').upsert(rows);
+  if (error) { console.error(error); rows.forEach(r => snap.delete(`${r.collection}|${r.id}`)); listeners.forEach(cb => cb({ error: 'التعديل ما اتحفظش على السيرفر. هنحاول تاني.' })); setTimeout(schedulePush, 4000); }
+}
+
+async function pull() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('records').select('collection,id,data').range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data); if (data.length < 1000) break;
+  }
+  if (!rows.length) { db = seed(); snap = new Map(); ready = true; ensure(); await push(); return; }  // first run: seed the shared DB
+  db = { orders: [], moves: [], batches: [], items: [], rates: [], checklist: [], templates: [], tickets: [], custNotes: {}, followed: {} };
+  snap = new Map(); rows.forEach(applyRecord);
+  ready = true; ensure();
+}
+
+function live() {
+  sb.channel('records').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => {
+    const r = p.new; if (!r || !r.collection) return;
+    if (snap.get(`${r.collection}|${r.id}`) === JSON.stringify(r.data)) return;   // our own echo
+    applyRecord(r); listeners.forEach(cb => cb({ by: r.updated_by, collection: r.collection }));
+  }).subscribe();
+}
+
+// ---- auth: email + password only. No self sign-up, no self reset: the admin sends invite / new-password links.
+var linkType = null, linkError = null;
+export const link = () => ({ type: linkType, error: linkError });
+export async function signInPw(email, password) {
+  const { error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+  if (error) throw error;
+  location.replace(location.pathname + '#today'); location.reload();
+}
+export async function setPassword(pw) {
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) throw error;
+  location.replace(location.pathname + '#today'); location.reload();
+}
+export async function signOut() { await sb.auth.signOut(); location.replace(location.pathname); location.reload(); }
+
+// team (admin)
+export async function teamList() {
+  const { data, error } = await sb.from('team').select('email,name,role,active,created_at').order('created_at');
+  if (error) throw error; return data;
+}
+export async function teamAdmin(body) {
+  const { data, error } = await sb.functions.invoke('team-admin', { body: { ...body, redirectTo: location.origin + location.pathname } });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch {}
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+if (cloud) {
+  // read what kind of email link brought us here before supabase-js consumes the URL
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  linkType = h.get('type') || q.get('type');
+  linkError = h.get('error_description') || q.get('error_description');
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+  sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
+  session = (await sb.auth.getSession()).data.session;
+  if (session) {
+    member = (await sb.from('team').select('email,name,role,active').ilike('email', session.user.email).maybeSingle()).data;
+    if (member && !member.active) member = null;
+    if (member) { await pull(); live(); }
+  }
+}
+
+// audit log (admin only — enforced by the database)
+export async function auditList({ actor = '', collection = '', before = null, limit = 150 } = {}) {
+  let q = sb.from('audit_log').select('id,at,actor,collection,record_id,action,old_data,new_data').order('at', { ascending: false }).limit(limit);
+  if (actor) q = q.eq('actor', actor);
+  if (collection) q = q.eq('collection', collection);
+  if (before) q = q.lt('at', before);
+  const { data, error } = await q;
+  if (error) throw error; return data;
+}
