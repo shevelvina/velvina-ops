@@ -1,4 +1,4 @@
-import * as S from './store.js?v=24';
+import * as S from './store.js?v=25';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -113,7 +113,7 @@ const views = {
       ${ready.length ? `<h2>جاهز ومستني العميلة تيجي <span class="n">${ready.length}</span></h2>${ordersTable(ready)}` : ''}
       ${late.length ? `<h2>شحنات متأخرة أكتر من 4 أيام <span class="n">${late.length}</span></h2>${ordersTable(late)}` : ''}
       ${low.length ? `<h2>قرّب يخلص <span class="n">${low.length}</span></h2>${stockTable(low)}` : ''}
-      ${todo && isAdminUser() ? `<h2>الإطلاق<span class="grow"></span><button class="small ghost" data-go="checklist">${todo} بند باقي ←</button></h2>` : ''}`;
+      ${todo && isManager() ? `<h2>الإطلاق<span class="grow"></span><button class="small ghost" data-go="checklist">${todo} بند باقي ←</button></h2>` : ''}`;
   },
 
   orders() {
@@ -244,7 +244,7 @@ const views = {
     } else {
       body = `<p class="note" style="margin:0 0 12px"><span class="en">{name} {no} {items} {total} {payment} {address} {tracking}</span></p>
         <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${t.id}">نسخ</button></div>
-          <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isAdminUser() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
+          <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
     }
     return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1><p>المتابعة بعد الاستلام، والمرتجعات والاستبدال، والردود الجاهزة على واتساب.</p></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,n]) => `<button data-st="${k}" class="${k===supTab?'on':''}">${t} <span class="c">${n}</span></button>`).join('')}</div>
@@ -252,25 +252,25 @@ const views = {
   },
 
   team() {
-    if (!(S.cloud && S.auth().member?.role === 'admin')) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
+    if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
     if (!teamCache) { S.teamList().then(t => { teamCache = t; if (lastView === 'team') render(); }).catch(e => toast(e.message)); }
     const t = teamCache || [];
     return `<div class="head"><div><h1 class="ar">الفريق</h1><p>مفيش تسجيل من بره. إنت بتضيف الشخص، فيوصله إيميل دعوة يختار منه الباسورد بتاعه. ولو نسيه، ابعتله لينك جديد من هنا.</p></div>
-        <span class="grow"></span><button class="primary" id="invite">${icon('plus')}دعوة شخص</button></div>
+        <span class="grow"></span>${isAdminUser() ? `<button class="primary" id="invite">${icon('plus')}دعوة شخص</button>` : ''}</div>
       ${teamCache ? `<div class="card table"><table><thead><tr><th>الشخص</th><th>الدور</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
         ${t.map(m => `<tr><td><div class="who"><span class="av">${initial(m.name)}</span><div><span class="main-t">${esc(m.name)}</span><span class="sub-t en">${esc(m.email)}</span></div></div></td>
-          <td>${locked(m.email) ? (ROLE[m.role] || m.role)
+          <td>${locked(m.email) || !isAdminUser() ? (ROLE[m.role] || m.role)
             : `<select class="tm-role" data-e="${esc(m.email)}" style="width:auto;padding:5px 30px 5px 10px">${Object.entries(ROLE).map(([k,v]) => `<option value="${k}" ${k===m.role?'selected':''}>${v}</option>`).join('')}</select>`}</td>
           <td>${m.active ? '<span class="pill ok"><i class="dot"></i>شغال</span>' : '<span class="pill low"><i class="dot"></i>متوقف</span>'}</td>
-          <td class="end"><div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
+          <td class="end">${!isAdminUser() ? '' : `<div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
             ${m.active ? `<button class="small tm" data-a="reset" data-e="${esc(m.email)}">ابعت لينك باسورد جديد</button>` : ''}
             ${locked(m.email) ? '' : `<button class="small ghost ${m.active?'danger':''} tm" data-a="${m.active?'deactivate':'activate'}" data-e="${esc(m.email)}">${m.active?'إيقاف':'تشغيل'}</button>
               <button class="small ghost danger tm" data-a="delete" data-e="${esc(m.email)}" aria-label="مسح">${icon('trash')}</button>`}
-          </div></td></tr>`).join('')}</tbody></table></div>` : `<div class="card">${empty('بنحمّل الفريق…')}</div>`}`;
+          </div>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="card">${empty('بنحمّل الفريق…')}</div>`}`;
   },
 
   audit() {
-    if (!(S.cloud && isAdminUser())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
+    if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
     if (!auditCache) S.auditList(auditF).then(r => { auditCache = r; if (lastView === 'audit') render(); }).catch(e => toast(e.message));
     const rows = auditCache || [];
     const people = [...new Set([...(teamCache || []).map(m => m.email), ...rows.map(r => r.actor)])];
@@ -636,7 +636,7 @@ function commands() {
     ['انتقال', 'orders', 'الطلبات · جاهز للاستلام', go('orders','ready_pickup')],
     ['انتقال', 'shipping', 'الشحن', go('shipping'), ['G','S']],
     ['انتقال', 'inventory', 'المخزون', go('inventory'), ['G','I']],
-    ...(isAdminUser() ? [['انتقال', 'checklist', 'تشيك ليست الإطلاق', go('checklist'), ['G','L']], ['انتقال', 'team', 'الفريق', go('team')], ['انتقال', 'audit', 'السجل', go('audit')]] : []),
+    ...(isManager() ? [['انتقال', 'checklist', 'تشيك ليست الإطلاق', go('checklist'), ['G','L']], ['انتقال', 'team', 'الفريق', go('team')], ['انتقال', 'audit', 'السجل', go('audit')]] : []),
     ['انتقال', 'customers', 'العملاء', go('customers'), ['G','C']],
     ['انتقال', 'support', 'خدمة العملاء', go('support'), ['G','H']],
     ['إجراءات', 'support', 'طلب مرتجع / استبدال / شكوى', () => ticketForm()],
@@ -793,6 +793,7 @@ const OWNER = 'shevelvina@gmail.com';   // permanent admin (also enforced in the
 const locked = e => [OWNER, S.auth().member?.email].includes(String(e).toLowerCase());
 const ADMIN_ONLY = ['team', 'checklist', 'audit'];
 const isAdminUser = () => !S.cloud || S.auth().member?.role === 'admin';
+const isManager = () => isAdminUser() || S.auth().member?.role === 'manager';   // sees and works on everything, no team/settings management
 // which pages each role sees (admin sees everything)
 const ACCESS = {
   confirm: ['today', 'orders', 'customers', 'support'],
@@ -800,8 +801,8 @@ const ACCESS = {
   support: ['today', 'orders', 'customers', 'support'],
   finance: ['today', 'orders', 'shipping', 'customers', 'finance', 'reports'],
 };
-const canSee = v => isAdminUser() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);
-const ROLE = { admin:'أدمن', confirm:'تأكيد الطلبات', fulfil:'تعبئة وشحن', support:'خدمة عملاء', finance:'مالية' };
+const canSee = v => isManager() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);
+const ROLE = { admin:'أدمن', manager:'مدير', confirm:'تأكيد الطلبات', fulfil:'تعبئة وشحن', support:'خدمة عملاء', finance:'مالية' };
 
 function pwForm(title, sub, btn, onSubmit, withConfirm) {
   const g = gate(`<h3>${title}</h3>${sub ? `<p class="note">${sub}</p>` : ''}
