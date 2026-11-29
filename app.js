@@ -1,4 +1,4 @@
-import * as S from './store.js?v=25';
+import * as S from './store.js?v=26';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -41,11 +41,11 @@ const empty = (title, sub = '', ic = 'box') => `<div class="empty">${icon(ic)}<b
 const NAV = [
   ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['shipping','الشحن'],['inventory','المخزون']]],
   ['العملاء', [['customers','العملاء'],['support','خدمة العملاء']]],
-  ['قريبًا', [['finance','المالية',1],['reports','التقارير',1]]],
+  ['المالية', [['finance','المالية'],['reports','التقارير']]],
   ['الإطلاق', [['checklist','تشيك ليست الإطلاق']]],
   ['الإدارة', [['team','الفريق'],['audit','السجل']]],
 ];
-const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', inventory:'المخزون', checklist:'تشيك ليست الإطلاق', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل' };
+const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', inventory:'المخزون', checklist:'تشيك ليست الإطلاق', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل', finance:'المالية', reports:'التقارير' };
 
 function renderNav(v) {
   const newCount = S.data().orders.filter(o => o.status === 'new').length;
@@ -286,6 +286,83 @@ const views = {
           <td>${describe(r)}</td>
           <td class="end"><span class="tagx">${TYPES[r.collection] || r.collection}</span></td></tr>`).join('')}
       </tbody></table></div>${rows.length >= 150 ? `<div class="actions" style="justify-content:center"><button id="af-more">أقدم</button></div>` : ''}` : `<div class="card">${empty('مفيش تعديلات')}</div>`}`;
+  },
+
+  finance() {
+    if (!canSee('finance')) return `<div class="card">${empty('الصفحة دي للمالية بس')}</div>`;
+    const d = S.data(), F = finCalc(finMonth), costs = S.finCosts(), canEdit = isManager() || S.auth().member?.role === 'finance';
+    const exps = S.finList('fin_expenses').filter(e => String(e.date).slice(0, 7) === finMonth);
+    const byCat = {}; exps.forEach(e => byCat[e.category] = (byCat[e.category] || 0) + e.amount);
+    const prods = d.items.filter(i => i.kind !== 'packaging');
+    return `
+      <div class="head"><div><h1 class="ar">المالية</h1></div><span class="grow"></span>
+        <input type="month" id="fm" value="${finMonth}" style="width:auto">
+        ${canEdit ? `<button id="add-exp">${icon('plus')}مصروف</button><button class="primary" id="add-set">${icon('plus')}تحويل Bosta</button>` : ''}</div>
+      <div class="kpis">
+        ${kpi('المبيعات', `<span class="num">${F.revenue.toLocaleString('en-US')}</span>`, `${F.delivered.length} أوردر اتسلم`)}
+        ${kpi('التكاليف', `<span class="num">${F.costs.toLocaleString('en-US')}</span>`, 'بضاعة + تغليف + شحن + مصاريف')}
+        ${kpi('صافي الربح', `<span class="num">${F.net.toLocaleString('en-US')}</span>`, F.revenue ? `${Math.round(F.net / F.revenue * 100)}% من المبيعات` : '—', { alert: F.net < 0 })}
+        ${kpi('عند Bosta', `<span class="num">${F.pendingCod.toLocaleString('en-US')}</span>`, `${F.pending.length} أوردر لسه ما اتحوّلش`, { dot:'var(--warn)' })}
+      </div>
+      <h2>تفاصيل الشهر</h2>
+      <div class="card table"><table><tbody>
+        <tr><td>المبيعات (شامل الشحن اللي العميلة دفعته)</td><td class="end">${egp(F.revenue)}</td></tr>
+        <tr><td>تكلفة البضاعة</td><td class="end">− ${egp(F.cogs)}</td></tr>
+        <tr><td>التغليف (كارت + شنطة + علبة Trio)</td><td class="end">− ${egp(F.pack)}</td></tr>
+        <tr><td>شحن Bosta (${F.shipped} شحنة)</td><td class="end">− ${egp(F.ship)}</td></tr>
+        <tr><td>رجوع لينا من Bosta (${F.returned} شحنة)</td><td class="end">− ${egp(F.ret)}</td></tr>
+        <tr><td>رسوم تحصيل 1% فوق 2,000</td><td class="end">− ${egp(F.codFee)}</td></tr>
+        <tr><td>المصاريف${Object.keys(byCat).length ? `<span class="sub-t">${Object.entries(byCat).map(([k, v]) => `${k} ${v.toLocaleString('en-US')}`).join(' · ')}</span>` : ''}</td><td class="end">− ${egp(F.exp)}</td></tr>
+        <tr><td><b>صافي الربح</b></td><td class="end"><b>${egp(F.net)}</b></td></tr>
+      </tbody></table></div>
+
+      <h2>هامش كل منتج<span class="grow"></span><span class="note">قبل الشحن والمصاريف</span></h2>
+      <div class="card table"><table><thead><tr><th>المنتج</th><th>السعر</th><th>تكلفة الوحدة</th><th>التغليف</th><th class="end">الهامش</th></tr></thead><tbody>
+        ${prods.map(i => { const c = unitCost(i.sku), pk = packFor(i.sku), m = i.price - c - pk;
+          return `<tr><td class="en">${esc(i.name)}</td><td>${egp(i.price)}</td>
+          <td>${i.kind === 'bundle' ? `<span class="note">${egp(c)}</span>` : `<input class="ucost num" data-sku="${i.sku}" type="number" min="0" value="${costs[i.sku] ?? ''}" placeholder="—" style="width:90px;text-align:center" ${canEdit ? '' : 'disabled'}>`}</td>
+          <td>${egp(pk)}</td><td class="end">${c ? `${egp(m)} <span class="sub-t">${Math.round(m / i.price * 100)}%</span>` : '<span class="note">حط التكلفة</span>'}</td></tr>`; }).join('')}
+        <tr><td colspan="5"><label class="z-f" style="justify-content:flex-start;gap:10px">
+          <span>كارت + شنطة للأوردر</span><input class="pcost num" data-k="pack" type="number" min="0" value="${costs.pack ?? ''}" placeholder="—" ${canEdit ? '' : 'disabled'}>
+          <span>علبة Trio</span><input class="pcost num" data-k="triobox" type="number" min="0" value="${costs.triobox ?? ''}" placeholder="—" ${canEdit ? '' : 'disabled'}></label></td></tr>
+      </tbody></table></div>
+
+      <h2>تحويلات Bosta <span class="n">${S.finList('fin_settlements').length}</span><span class="grow"></span><span class="note">بتتحوّل كل أربع</span></h2>
+      ${S.finList('fin_settlements').length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>الأوردرات</th><th>الملاحظة</th><th class="end">المبلغ</th></tr></thead><tbody>
+        ${S.finList('fin_settlements').slice(0, 20).map(t => `<tr><td>${date(t.date)}</td><td><span class="num">${t.orders.length}</span></td><td>${esc(t.note) || '—'}</td><td class="end">${egp(t.amount)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="card">${empty('مفيش تحويلات لسه')}</div>`}
+
+      <h2>مصاريف الشهر <span class="n">${exps.length}</span></h2>
+      ${exps.length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>البند</th><th>ملاحظة</th><th class="end">المبلغ</th></tr></thead><tbody>
+        ${exps.map(e => `<tr><td>${date(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note) || '—'}</td><td class="end">${egp(e.amount)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="card">${empty('مفيش مصاريف الشهر ده')}</div>`}`;
+  },
+
+  reports() {
+    if (!canSee('reports')) return `<div class="card">${empty('الصفحة دي للمالية بس')}</div>`;
+    const d = S.data(), inM = iso => String(iso || '').slice(0, 7) === finMonth;
+    const os = d.orders.filter(o => inM(o.createdAt) && o.source !== 'test');
+    const del = os.filter(o => o.status === 'delivered'), ret = os.filter(o => o.status === 'returned'), canc = os.filter(o => o.status === 'cancelled');
+    const done = del.length + ret.length, rev = del.reduce((s, o) => s + o.total, 0);
+    const units = {}; del.forEach(o => o.lines.forEach(l => units[l.sku] = (units[l.sku] || 0) + l.qty));
+    const govs = {}; os.forEach(o => { const g = o.delivery === 'pickup' ? 'استلام من عندنا' : o.gov; govs[g] = (govs[g] || 0) + 1; });
+    const src = { shopify: os.filter(o => o.source === 'shopify').length, whatsapp: os.filter(o => o.source === 'whatsapp').length };
+    const reasons = {}; ret.concat(os.filter(o => o.status === 'failed')).forEach(o => { const r = o.returnReason || 'غير محدد'; reasons[r] = (reasons[r] || 0) + 1; });
+    const row = (k, v, total) => `<tr><td>${k}</td><td class="end"><span class="num">${v}</span>${total ? `<span class="sub-t">${Math.round(v / total * 100)}%</span>` : ''}</td></tr>`;
+    const tbl = (title, obj, total) => `<div><h2>${title}</h2>${Object.keys(obj).length ? `<div class="card table"><table><tbody>${Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v, total)).join('')}</tbody></table></div>` : `<div class="card">${empty('مفيش بيانات')}</div>`}</div>`;
+    return `
+      <div class="head"><div><h1 class="ar">التقارير</h1></div><span class="grow"></span><input type="month" id="fm" value="${finMonth}" style="width:auto"></div>
+      <div class="kpis">
+        ${kpi('أوردرات', os.length, `${src.shopify} موقع · ${src.whatsapp} واتساب`)}
+        ${kpi('اتسلم', del.length, os.length ? `${Math.round(del.length / os.length * 100)}% من الأوردرات` : '—', { dot:'var(--ok)' })}
+        ${kpi('نسبة المرتجع', `<span class="num">${done ? Math.round(ret.length / done * 100) : 0}%</span>`, `${ret.length} راجع · ${canc.length} اتلغى`, { alert: done && ret.length / done > .15 })}
+        ${kpi('متوسط الأوردر', `<span class="num">${del.length ? Math.round(rev / del.length).toLocaleString('en-US') : 0}</span>`, 'ج للأوردر المستلم')}
+      </div>
+      <div class="rep-grid">
+        ${tbl('القطع المباعة', Object.fromEntries(Object.entries(units).map(([k, v]) => [S.item(k)?.name || k, v])), 0)}
+        ${tbl('أكتر المحافظات', Object.fromEntries(Object.entries(govs).sort((a, b) => b[1] - a[1]).slice(0, 8)), os.length)}
+        ${tbl('أسباب الفشل والمرتجع', reasons, ret.length + os.filter(o => o.status === 'failed').length)}
+      </div>`;
   },
 
   checklist() {
@@ -562,6 +639,57 @@ function auditDetail(id) {
   $('#cx').onclick = () => modal.close();
 }
 
+// ---------- finance math ----------
+let finMonth = new Date().toISOString().slice(0, 7);
+const BUNDLE_PARTS = { TRIO: { RC250: 1, WM250: 1, WV250: 1 } };
+const unitCost = sku => BUNDLE_PARTS[sku] ? Object.entries(BUNDLE_PARTS[sku]).reduce((s, [k, n]) => s + n * (+S.finCosts()[k] || 0), 0) : (+S.finCosts()[sku] || 0);
+const packFor = sku => (+S.finCosts().pack || 0) + (sku === 'TRIO' ? (+S.finCosts().triobox || 0) : 0);
+const zoneOf = gov => ZONES.find(z => z.govs.includes(gov));
+function finCalc(m) {
+  const inM = iso => String(iso || '').slice(0, 7) === m, os = S.data().orders;
+  const delivered = os.filter(o => o.status === 'delivered' && inM(o.deliveredAt || o.createdAt));
+  const shippedOs = os.filter(o => o.delivery !== 'pickup' && o.tracking && inM(o.createdAt));
+  const returnedOs = os.filter(o => o.status === 'returned' && o.tracking && inM(o.createdAt));
+  const revenue = delivered.reduce((s, o) => s + (+o.total || 0), 0);
+  let cogs = 0, pack = 0;
+  delivered.forEach(o => { pack += +S.finCosts().pack || 0; o.lines.forEach(l => { cogs += unitCost(l.sku) * l.qty; if (l.sku === 'TRIO') pack += (+S.finCosts().triobox || 0) * l.qty; }); });
+  const ship = shippedOs.reduce((s, o) => s + (zoneOf(o.gov)?.cost || 0), 0);
+  const ret = returnedOs.reduce((s, o) => s + (zoneOf(o.gov)?.ret || 0), 0);
+  const codFee = Math.round(delivered.filter(o => o.payment === 'cod').reduce((s, o) => s + Math.max(0, o.total - 2000) * .01, 0));
+  const exp = S.finList('fin_expenses').filter(e => inM(e.date)).reduce((s, e) => s + (+e.amount || 0), 0);
+  const costs = Math.round(cogs + pack + ship + ret + codFee + exp);
+  const pending = os.filter(o => o.status === 'delivered' && o.payment === 'cod' && !o.settled && o.delivery !== 'pickup');
+  return { delivered, revenue: Math.round(revenue), cogs: Math.round(cogs), pack: Math.round(pack), ship, shipped: shippedOs.length, ret, returned: returnedOs.length, codFee, exp, costs,
+    net: Math.round(revenue - costs), pending, pendingCod: pending.reduce((s, o) => s + o.total, 0) };
+}
+const EXP_CATS = ['تصنيع', 'تغليف', 'إعلانات', 'شحن', 'اشتراكات', 'تصوير ومحتوى', 'أخرى'];
+function expenseForm() {
+  openModal(`<form id="ef"><div class="m-head"><h3>مصروف جديد</h3><p></p></div><div class="m-body"><div class="grid2">
+    <div><label class="f">التاريخ</label><input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}"></div>
+    <div><label class="f">البند</label><select name="category">${EXP_CATS.map(c => `<option>${c}</option>`).join('')}</select></div>
+    <div><label class="f">المبلغ</label><input name="amount" type="number" step="0.01" required class="num"></div>
+    <div><label class="f">ملاحظة</label><input name="note"></div></div></div>
+    <div class="m-foot"><button class="primary">حفظ</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
+  $('#cx').onclick = () => modal.close();
+  $('#ef').onsubmit = e => { e.preventDefault(); const f = e.target; S.addExpense({ date:f.date.value, category:f.category.value, amount:f.amount.value, note:f.note.value.trim() }); closeModal(); toast('المصروف اتسجل'); };
+}
+function settlementForm() {
+  const pend = finCalc(finMonth).pending;
+  openModal(`<form id="sf"><div class="m-head"><h3>تحويل من Bosta</h3><p></p></div><div class="m-body">
+    ${pend.length ? `<div class="card" style="max-height:260px;overflow:auto">${pend.map(o => `<label class="check"><input type="checkbox" class="so" value="${esc(o.no)}" data-t="${o.total}" checked><span class="en">${esc(o.no)}</span><span>${esc(o.name)}</span><span class="area">${egp(o.total)}</span></label>`).join('')}</div>` : empty('مفيش أوردرات مستنية تحويل')}
+    <div class="grid2"><div><label class="f">تاريخ التحويل</label><input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}"></div>
+    <div><label class="f">المبلغ اللي وصل فعلًا</label><input name="amount" type="number" step="0.01" required class="num" id="samt"></div></div>
+    <label class="f">ملاحظة</label><input name="note" placeholder="رقم التحويل أو أي فرق">
+    <p class="note" id="sdiff" style="margin-top:8px"></p></div>
+    <div class="m-foot"><button class="primary" ${pend.length ? '' : 'disabled'}>حفظ</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
+  const sum = () => [...mbody.querySelectorAll('.so:checked')].reduce((s, c) => s + +c.dataset.t, 0);
+  const upd = () => { const exp = sum(), got = +$('#samt').value || 0; $('#sdiff').textContent = `المتوقع ${exp.toLocaleString('en-US')} ج${got && got !== exp ? ` · فرق ${(got - exp).toLocaleString('en-US')} ج (شحن ورسوم Bosta بتتخصم من التحويل)` : ''}`; };
+  mbody.querySelectorAll('.so').forEach(c => c.onchange = upd); $('#samt').oninput = upd; $('#samt').value = sum(); upd();
+  $('#cx').onclick = () => modal.close();
+  $('#sf').onsubmit = e => { e.preventDefault(); const f = e.target, nos = [...mbody.querySelectorAll('.so:checked')].map(c => c.value);
+    if (!nos.length) return; S.addSettlement({ date:f.date.value, amount:f.amount.value, orders:nos, note:f.note.value.trim() }); closeModal(); toast(`اتسجل تحويل ${nos.length} أوردر`); };
+}
+
 // ---------- router ----------
 let lastView = null, kf = -1;
 function render() {
@@ -753,6 +881,11 @@ function bind() {
     try { await navigator.clipboard.writeText(S.template(b.dataset.id).body); toast('اتنسخ'); } catch { toast('النسخ مش متاح هنا'); } });
   $('#new-ticket') && ($('#new-ticket').onclick = () => ticketForm());
   $('#invite') && ($('#invite').onclick = inviteForm);
+  $('#fm') && ($('#fm').onchange = e => { finMonth = e.target.value || finMonth; render(); });
+  $('#add-exp') && ($('#add-exp').onclick = expenseForm);
+  $('#add-set') && ($('#add-set').onclick = settlementForm);
+  view.querySelectorAll('.ucost').forEach(i => i.onchange = () => { S.setFinCosts({ [i.dataset.sku]: i.value === '' ? null : +i.value }); render(); toast('التكلفة اتحفظت'); });
+  view.querySelectorAll('.pcost').forEach(i => i.onchange = () => { S.setFinCosts({ [i.dataset.k]: i.value === '' ? null : +i.value }); render(); toast('اتحفظ'); });
   view.querySelectorAll('tr.au').forEach(r => r.onclick = () => auditDetail(+r.dataset.id));
   $('#af-actor') && ($('#af-actor').onchange = e => { auditF.actor = e.target.value; auditCache = null; render(); });
   $('#af-col') && ($('#af-col').onchange = e => { auditF.collection = e.target.value; auditCache = null; render(); });
@@ -781,13 +914,13 @@ function gate(html) {
 }
 // Bosta zones (pickup: Cairo). cost = small parcel delivery incl. 14% VAT, from Bosta pricing plan on 2026-11-28
 const ZONES = [
-  { key:'cairo', name:'القاهرة والجيزة', cost:111, def:111, govs:['القاهرة','الجيزة'] },
-  { key:'alex', name:'الإسكندرية والبحيرة', cost:116, def:116, govs:['الإسكندرية','البحيرة'] },
-  { key:'delta', name:'الدلتا والقناة', cost:125, def:125, govs:['القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس'] },
-  { key:'nup', name:'شمال الصعيد', cost:141, def:141, govs:['الفيوم','بني سويف','المنيا','أسيوط'] },
-  { key:'sup', name:'جنوب الصعيد', cost:160, def:160, govs:['سوهاج','قنا','الأقصر','أسوان','البحر الأحمر'] },
-  { key:'coast', name:'الساحل الشمالي', cost:164, def:164, govs:['مطروح'] },
-  { key:'sinai', name:'سيناء والوادي الجديد', cost:182, def:182, govs:['شمال سيناء','جنوب سيناء','الوادي الجديد'] },
+  { key:'cairo', name:'القاهرة والجيزة', cost:111, def:111, ret:99, govs:['القاهرة','الجيزة'] },
+  { key:'alex', name:'الإسكندرية والبحيرة', cost:116, def:116, ret:105, govs:['الإسكندرية','البحيرة'] },
+  { key:'delta', name:'الدلتا والقناة', cost:125, def:125, ret:114, govs:['القليوبية','الشرقية','الدقهلية','الغربية','المنوفية','كفر الشيخ','دمياط','بورسعيد','الإسماعيلية','السويس'] },
+  { key:'nup', name:'شمال الصعيد', cost:141, def:141, ret:130, govs:['الفيوم','بني سويف','المنيا','أسيوط'] },
+  { key:'sup', name:'جنوب الصعيد', cost:160, def:160, ret:148, govs:['سوهاج','قنا','الأقصر','أسوان','البحر الأحمر'] },
+  { key:'coast', name:'الساحل الشمالي', cost:164, def:164, ret:153, govs:['مطروح'] },
+  { key:'sinai', name:'سيناء والوادي الجديد', cost:182, def:182, ret:171, govs:['شمال سيناء','جنوب سيناء','الوادي الجديد'] },
 ];
 const OWNER = 'shevelvina@gmail.com';   // permanent admin (also enforced in the database)
 const locked = e => [OWNER, S.auth().member?.email].includes(String(e).toLowerCase());

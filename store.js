@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=25';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=26';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -242,9 +242,9 @@ export function advanceTicket(id, to, note = '') {
 
 // ================= cloud sync (Supabase) =================
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id' };
+const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id', fin_expenses:'id', fin_settlements:'id' };
 const MAP = ['custNotes', 'followed'];
-const ONE = ['settings', 'seq', 'components'];
+const ONE = ['settings', 'seq', 'components', 'fin_costs'];
 const SKU_ORDER = seed().items.map(i => i.sku);
 const SORT = {
   items: (a, b) => SKU_ORDER.indexOf(a.sku) - SKU_ORDER.indexOf(b.sku),
@@ -253,6 +253,8 @@ const SORT = {
   batches: (a, b) => b.id - a.id, tickets: (a, b) => b.id - a.id,
   checklist: (a, b) => a.id - b.id, rates: (a, b) => GOVS.indexOf(a.gov) - GOVS.indexOf(b.gov),
   templates: () => 0,
+  fin_expenses: (a, b) => String(b.date).localeCompare(String(a.date)),
+  fin_settlements: (a, b) => String(b.date).localeCompare(String(a.date)),
 };
 
 var sb = null, ready = false, snap = new Map(), pushTimer = null, session = null, member = null;  // var: save() can run before this line
@@ -267,7 +269,7 @@ function toRecords(d) {
     out.set(`${c}|${x[k]}`, { collection: c, id: String(x[k]), data: x });
   }
   for (const c of MAP) for (const [k, v] of Object.entries(d[c] || {})) out.set(`${c}|${k}`, { collection: c, id: k, data: { v } });
-  for (const c of ONE) out.set(`${c}|main`, { collection: c, id: 'main', data: d[c] });
+  for (const c of ONE) if (d[c] != null) out.set(`${c}|main`, { collection: c, id: 'main', data: d[c] });
   return out;
 }
 function applyRecord(r) {
@@ -379,4 +381,20 @@ export async function bostaCall(action, no) {
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+
+// ================= finance (fin_* collections are readable by admin / manager / finance only) =================
+export const finList = c => db[c] || [];
+export const finCosts = () => db.fin_costs || {};
+export function setFinCosts(patch) { db.fin_costs = { ...(db.fin_costs || {}), ...patch }; save(); }
+export function addExpense({ date, category, amount, note }) {
+  (db.fin_expenses ||= []).unshift({ id: uid(), date, category, amount: +amount, note: note || '', at: new Date().toISOString() }); save();
+}
+// Bosta transfers COD money weekly: mark the orders it covers as settled
+export function addSettlement({ date, amount, orders, note }) {
+  const id = uid();
+  (db.fin_settlements ||= []).unshift({ id, date, amount: +amount, orders, note: note || '', at: new Date().toISOString() });
+  for (const no of orders) { const o = db.orders.find(x => x.no === no); if (o) { o.settled = true; o.settlementId = id; } }
+  save();
 }
