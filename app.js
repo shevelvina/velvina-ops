@@ -1,4 +1,4 @@
-import * as S from './store.js?v=28';
+import * as S from './store.js?v=30';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -19,7 +19,22 @@ const lineTxt = o => o.lines.map(l => `${esc(S.item(l.sku).name)}${l.qty>1?` ×$
 const isOpen = o => !['delivered','cancelled','returned'].includes(o.status);
 const HIDDEN_SKU = ['PK-BOTTLE','PK-LABEL'];   // come with the product from the factory, never tracked
 const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && !HIDDEN_SKU.includes(i.sku) && i.stock <= i.min);
-const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); };
+const toast = (msg, o = {}) => { const t = $('#toast');
+  t.className = 'toast' + (o.err ? ' err' : '') + (o.action ? ' act' : '');
+  t.innerHTML = `<span>${esc(msg)}</span>${o.action ? `<button>${esc(o.action[0])}</button>` : ''}`;
+  if (o.action) t.querySelector('button').onclick = () => { t.classList.remove('on'); o.action[1](); };
+  requestAnimationFrame(() => t.classList.add('on')); clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('on'), o.err ? 6000 : o.action ? 7000 : 2200); };
+const fail = m => toast(m, { err: true });
+// our own confirm (the browser's looks foreign, esp. on phones)
+function ask(msg, { ok = 'تمام', danger = false } = {}) {
+  return new Promise(res => {
+    let d = document.getElementById('ask');
+    if (!d) { d = document.createElement('dialog'); d.id = 'ask'; document.body.append(d); }
+    d.innerHTML = `<form method="dialog"><p>${esc(msg)}</p><div class="m-foot"><button value="1" class="primary ${danger ? 'danger' : ''}">${esc(ok)}</button><button value="" class="ghost">رجوع</button></div></form>`;
+    d.onclose = () => res(d.returnValue === '1'); d.returnValue = ''; d.showModal();
+  });
+}
 
 const I = {
   today:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
@@ -70,8 +85,10 @@ let TEAM = [];
 const loadTeam = () => S.cloud && !TEAM.length && S.teamList().then(t => { TEAM = t.filter(m => m.active); }).catch(() => {});
 const meName = () => S.auth().member?.name || '';
 function printPacking(list) {
-  const w = window.open('', '_blank'); if (!w) return toast('افتح النوافذ المنبثقة');
-  w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Packing list</title><style>
+  let fr = document.getElementById('printf'); if (fr) fr.remove();
+  fr = document.createElement('iframe'); fr.id = 'printf'; fr.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0';
+  document.body.append(fr); const w = fr.contentWindow;
+  w.document.open(); w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Packing list</title><style>
     body{font:13px/1.5 system-ui,sans-serif;color:#4A2A31;margin:0;background:#F5F0F1}
     .p{page-break-after:always;padding:24px 28px;border-bottom:1px dashed #E18498}.p:last-child{page-break-after:auto}
     h2{margin:0 0 2px;font-size:20px}small{color:#8a6b72}table{width:100%;border-collapse:collapse;margin:12px 0}
@@ -81,7 +98,7 @@ function printPacking(list) {
     <table>${o.lines.map(l => `<tr><td><span class="box"></span><span dir="ltr">${esc(S.item(l.sku).name)}</span></td><td dir="ltr">×${l.qty}</td></tr>`).join('')}
     <tr><td><span class="box"></span>كارت شكر + شنطة</td><td></td></tr></table>
     ${o.notes?`<div>ملاحظات: ${esc(o.notes)}</div>`:''}<div>${o.payment==='cod'&&!o.paid?`تحصيل ${o.total} ج`:'مدفوع'}</div></div>`).join('')}</body></html>`);
-  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+  w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
 }
 let flashNo = null;
 function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '' } = {}) {
@@ -94,7 +111,7 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '' 
       <td><span class="main-t en">${esc(o.no)}</span><span class="sub-t">${ago(o.createdAt)}</span>${isLate(o)?'<span class="pill low late"><i class="dot"></i>متأخر</span>':''}</td>
       <td><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
       <td><span class="en">${lineTxt(o)}</span></td>
-      <td>${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${o.payment==='cod'?'دفع عند الاستلام':'xpay · مدفوع'}</span></td>
+      <td>${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${o.payment==='cod'?(o.paid?'عند الاستلام · اتحصّل':'عند الاستلام · لسه'):'xpay · مدفوع'}</span></td>
       <td>${pill(o.status)}</td>
       <td class="end">${egp(o.total)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -116,7 +133,8 @@ const kpi = (k, v, s, opts = {}) => `<div class="card kpi ${opts.alert?'alert':'
   <span class="k">${opts.dot?`<i class="dot" style="color:${opts.dot}"></i>`:''}${k}</span><span class="v">${typeof v === 'number' ? `<span class="num" data-count="${v}">${v}</span>` : v}</span><span class="s">${s}</span></div>`;
 
 // ---------- views ----------
-let ordersFilter = 'open', q = '';
+let ordersFilter = 'open', q = '', limit = 50;
+const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 
 const views = {
   today() {
@@ -132,12 +150,6 @@ const views = {
     const greet = new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير';
     return `
       <div class="head"><div><h1 class="ar">${greet}</h1><p>${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
-      <div class="kpis">
-        ${kpi('مستني تأكيد', unconfirmed.length, unconfirmed.some(isLate) ? `${unconfirmed.filter(isLate).length} متأخر` : '', { dot:'var(--pink)', go:'orders:new' })}
-        ${kpi('للتجهيز', toPack.length, '', { dot:'var(--warn)', go:'orders:confirmed' })}
-        ${kpi('فشل التوصيل', failed.length, '', { dot:'var(--bad)', alert:failed.length>0, go:'orders:failed' })}
-        ${kpi('أصناف قرّبت تخلص', low.length, '', { alert:low.length>0, go:'inventory' })}
-      </div>
       ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span></h2>
       ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
       ${sees(['fulfil']) ? `<h2>للتجهيز <span class="n">${toPack.length}</span>${toPack.length?'<span class="grow"></span><button class="small ghost" id="pack-all">طباعة قايمة التجهيز</button>':''}</h2>${ordersTable(toPack, { emptyT:'مفيش حاجة للتجهيز' })}` : ''}
@@ -145,21 +157,36 @@ const views = {
       ${sees(['fulfil','support']) && ready.length ? `<h2>جاهز ومستني العميلة تيجي <span class="n">${ready.length}</span></h2>${ordersTable(ready)}` : ''}
       ${sees(['support']) && late.length ? `<h2>شحنات متأخرة أكتر من 4 أيام <span class="n">${late.length}</span></h2>${ordersTable(late)}` : ''}
       ${sees(['fulfil']) && low.length ? `<h2>قرّب يخلص <span class="n">${low.length}</span></h2>${stockTable(low)}` : ''}
-      ${todo && isManager() ? `<h2>الإطلاق<span class="grow"></span><button class="small ghost" data-go="checklist">${todo} بند باقي ←</button></h2>` : ''}`;
+`;
   },
 
   orders() {
     const all = S.data().orders;
-    const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['delivered','اتسلم'],['all','الكل',all]]
+    const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
       .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
     let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
-    if (ordersFilter === 'new') rows = [...rows].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-    if (q) rows = rows.filter(o => [o.no,o.name,o.phone].join(' ').toLowerCase().includes(q.toLowerCase()));
+    if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
+    if (fl.src) rows = rows.filter(o => (o.source === 'whatsapp' ? 'whatsapp' : 'site') === fl.src);
+    if (fl.pay) rows = rows.filter(o => fl.pay === 'unpaid' ? o.payment === 'cod' && !o.paid : o.payment === fl.pay);
+    if (fl.gov) rows = rows.filter(o => (o.delivery === 'pickup' ? 'pickup' : o.gov) === fl.gov);
+    if (fl.range) rows = rows.filter(o => days(o.createdAt) < +fl.range);
+    const by = { new: (a, b) => new Date(b.createdAt) - new Date(a.createdAt), old: (a, b) => new Date(a.createdAt) - new Date(b.createdAt), total: (a, b) => b.total - a.total }[ordersFilter === 'new' && fl.sort === 'new' ? 'old' : fl.sort];
+    rows = [...rows].sort(by);
+    const n = rows.length, more = n > limit; rows = rows.slice(0, limit);
+    const sel = (k, opts) => `<select class="flt small" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${fl[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const govsUsed = [...new Set(all.map(o => o.delivery === 'pickup' ? 'pickup' : o.gov))].filter(Boolean);
     return `
       <div class="head"><div><h1 class="ar">الطلبات</h1></div>
         <span class="grow"></span><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، أو موبايل" value="${esc(q)}"><kbd>/</kbd></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,l],i) => `<button data-f="${k}" class="${k===ordersFilter?'on':''}" title="${i<9?i+1:''}">${t} <span class="c">${l.length}</span></button>`).join('')}</div>
-      ${ordersTable(rows, { emptyT: q ? 'مفيش نتايج' : 'مفيش طلبات هنا', emptyS: q ? 'جرّب رقم أو اسم تاني.' : 'أول ما يدخل أوردر هيظهر هنا.' })}`;
+      <div class="filters">${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
+        ${sel('src', [['', 'كل المصادر'], ['site', 'الموقع'], ['whatsapp', 'واتساب']])}
+        ${sel('pay', [['', 'كل طرق الدفع'], ['cod', 'عند الاستلام'], ['unpaid', 'لسه ما اتحصّلش'], ['xpay', 'xpay']])}
+        ${sel('gov', [['', 'كل المحافظات'], ...govsUsed.map(g => [g, g === 'pickup' ? 'استلام من عندنا' : g])])}
+        ${sel('sort', [['new', 'الأحدث'], ['old', 'الأقدم'], ['total', 'الأعلى قيمة']])}
+        ${Object.entries(fl).some(([k, v]) => v && !(k === 'sort' && v === 'new')) ? '<button class="small ghost" id="flt-x">مسح الفلاتر</button>' : ''}<span class="grow"></span><span class="note">${n} أوردر</span></div>
+      ${ordersTable(rows, { emptyT: q || fl.src || fl.pay || fl.gov || fl.range ? 'مفيش نتايج' : 'مفيش طلبات هنا' })}
+      ${more ? `<div style="text-align:center;margin-top:14px"><button class="small" id="more-rows">اعرض ${Math.min(50, n - limit)} كمان</button></div>` : ''}`;
   },
 
   shipping() {
@@ -176,7 +203,7 @@ const views = {
         ${kpi('في الطريق', inFlight.filter(o=>o.status!=='failed').length, 'مع Bosta دلوقتي')}
         ${kpi('فشل التوصيل', inFlight.filter(o=>o.status==='failed').length, 'محتاج تواصل مع العميلة', { alert: inFlight.some(o=>o.status==='failed') })}
         ${kpi('نسبة المرتجع', `<span class="num">${rate}%</span>`, `${returned.length} من ${delivered + returned.length} شحنة`)}
-        ${kpi('أرخص شحن', egp(Math.min(...ZONES.map(z => (d.settings.zoneFees||{})[z.key] ?? z.def))), 'القاهرة والجيزة')}
+        ${(() => { const un = d.orders.filter(o => o.status === 'delivered' && o.delivery !== 'pickup' && o.payment === 'cod' && !o.settled); return kpi('مع Bosta لسه ما اتحوّلش', egp(un.reduce((t, o) => t + o.total, 0)), `${un.length} أوردر`); })()}
       </div>
       <h2>شحنات شغالة <span class="n">${inFlight.length}</span></h2>${ordersTable(inFlight, { emptyT:'مفيش شحنات في الطريق' })}
       <h2>المرتجع <span class="n">${returned.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
@@ -286,7 +313,7 @@ const views = {
 
   team() {
     if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
-    if (!teamCache) { S.teamList().then(t => { teamCache = t; if (lastView === 'team') render(); }).catch(e => toast(e.message)); }
+    if (!teamCache) { S.teamList().then(t => { teamCache = t; if (lastView === 'team') render(); }).catch(e => fail(e.message)); }
     const t = teamCache || [];
     return `<div class="head"><div><h1 class="ar">الفريق</h1></div>
         <span class="grow"></span>${isAdminUser() ? `<button class="primary" id="invite">${icon('plus')}دعوة شخص</button>` : ''}</div>
@@ -304,7 +331,7 @@ const views = {
 
   audit() {
     if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
-    if (!auditCache) S.auditList(auditF).then(r => { auditCache = r; if (lastView === 'audit') render(); }).catch(e => toast(e.message));
+    if (!auditCache) S.auditList(auditF).then(r => { auditCache = r; if (lastView === 'audit') render(); }).catch(e => fail(e.message));
     const rows = auditCache || [];
     const people = [...new Set([...(teamCache || []).map(m => m.email), ...rows.map(r => r.actor)])];
     const TYPES = { orders:'الطلبات', items:'المخزون', batches:'التصنيع', rates:'أسعار الشحن', tickets:'المرتجعات والشكاوى', templates:'الردود', custNotes:'ملاحظات العملاء', followed:'متابعة 14 يوم', checklist:'تشيك ليست', team:'الفريق', settings:'الإعدادات' };
@@ -419,7 +446,23 @@ const views = {
 const FLOW = { bosta:['new','confirmed','packing','handed_to_bosta','in_transit','delivered'], pickup:['new','confirmed','packing','ready_pickup','delivered'] };
 const SHORT = { new:'جديد', confirmed:'اتأكد', packing:'تجهيز', handed_to_bosta:'Bosta', in_transit:'في الطريق', ready_pickup:'جاهز', delivered:'اتسلم' };
 
+let curNo = null;
+const CANCEL = ['العميلة لغت', 'مش بترد', 'رقم أو عنوان غلط', 'أوردر مكرر', 'مفيش مخزون', 'أخرى'];
+function doStatus(no, to, extra = {}) {
+  const undo = S.setStatusUndoable(no, to, extra);
+  flashNo = no; render(); flashNo = null;
+  if (drawer.classList.contains('on') && curNo === no) { drawer.classList.add('swap'); openDrawer(no); requestAnimationFrame(() => drawer.classList.remove('swap')); dbody.querySelector('.d-head .pill')?.classList.add('pop'); }
+  toast(`${no} ← ${S.STATUS[to]}`, { action: ['تراجع', () => { undo(); render(); if (drawer.classList.contains('on') && curNo === no) openDrawer(no); toast('اترجع زي ما كان'); }] });
+}
+function cancelForm(no) {
+  openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3></div>
+    <div class="m-body"><label class="f">السبب</label><select name="r">${CANCEL.map(r => `<option>${r}</option>`).join('')}</select></div>
+    <div class="m-foot"><button class="primary danger">إلغاء الأوردر</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
+  $('#cx').onclick = () => modal.close();
+  $('#cf').onsubmit = e => { e.preventDefault(); const r = e.target.r.value; modal.close(); try { doStatus(no, 'cancelled', { cancelReason: r }); } catch (err) { fail(err.message); } };
+}
 function openDrawer(no) {
+  curNo = no;
   const o = S.data().orders.find(o => o.no === no);
   const pickup = o.delivery === 'pickup', next = S.nextFor(o);
   const flow = FLOW[pickup ? 'pickup' : 'bosta'], at = flow.indexOf(o.status);
@@ -450,7 +493,7 @@ function openDrawer(no) {
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         <div class="tot"><span>الإجمالي</span>${egp(o.total)}</div></div></div>
       <div class="d-sec"><h4>التشغيل</h4><div class="grid2">
-        <div><label class="f">المسؤول</label><input id="asg" list="team-dl" value="${esc(o.assignee)}" placeholder="اسم الشخص"><datalist id="team-dl">${TEAM.map(m => `<option value="${esc(m.name)}">`).join('')}</datalist></div>
+        <div><label class="f">المسؤول</label>${TEAM.length ? `<select id="asg"><option value="">—</option>${[...new Set([...TEAM.map(m => m.name), o.assignee].filter(Boolean))].map(n => `<option ${n === o.assignee ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input id="asg" value="${esc(o.assignee)}" placeholder="اسم الشخص">`}</div>
         ${pickup ? '' : `<div><label class="f">رقم شحنة Bosta</label><input id="trk" class="en" value="${esc(o.tracking)}" placeholder="—"></div>`}
       </div>
       ${viaBosta && (o.status === 'packing' || o.tracking) ? `<div class="bosta-row">
@@ -471,35 +514,31 @@ function openDrawer(no) {
     const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0));
     window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
   };
-  $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await printAwb(); } catch (err) { toast(err.message); } e.target.disabled = false; });
+  $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await printAwb(); } catch (err) { fail(err.message); } e.target.disabled = false; });
   $('#b-create') && ($('#b-create').onclick = async e => {
-    if (!confirm(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid ? ` المندوب هيحصّل ${o.total} ج.` : ''}`)) return;
+    if (!await ask(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid ? ` المندوب هيحصّل ${o.total} ج.` : ''}`)) return;
     e.target.disabled = true; persist();
-    try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => toast(err.message)), 1500); }
-    catch (err) { toast(err.message); e.target.disabled = false; } });
+    try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
+    catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); hideDrawer(); orderForm(o.source, o); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
   $('#dx').onclick = () => { persist(); hideDrawer(); };
   scrim.onclick = () => { persist(); hideDrawer(); };
-  dbody.querySelectorAll('.go').forEach(b => b.onclick = () => {
+  dbody.querySelectorAll('.go').forEach(b => b.onclick = async () => {
     if (!$('#asg').value.trim() && meName()) $('#asg').value = meName();
     persist(); const to = b.dataset.to;
-    if (to === 'packing' && S.shortages(no).length && !confirm('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
-    if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !confirm('مفيش رقم شحنة. تكمّل؟')) return;
-    if (to === 'cancelled' && !confirm('تلغي الأوردر؟')) return;
-    try { S.setStatus(no, to, to==='returned' ? { returnReason: $('#rsn').value } : {});
-      flashNo = no; render(); flashNo = null;
-      drawer.classList.add('swap'); openDrawer(no); requestAnimationFrame(() => drawer.classList.remove('swap'));
-      dbody.querySelector('.d-head .pill')?.classList.add('pop');
-      toast(`${o.no} ← ${S.STATUS[to]}`); }
-    catch (err) { toast(err.message); }
+    if (to === 'packing' && S.shortages(no).length && !await ask('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
+    if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !await ask('مفيش رقم شحنة. تكمّل؟')) return;
+    if (to === 'cancelled') return cancelForm(no);
+    try { doStatus(no, to, to==='returned' ? { returnReason: $('#rsn').value } : {}); }
+    catch (err) { fail(err.message); }
   });
   drawer.classList.add('on'); scrim.classList.add('on'); drawer.setAttribute('aria-hidden','false');
 }
 function closeDrawer() { $('#dx')?.click(); }
-function hideDrawer() { drawer.classList.remove('on'); scrim.classList.remove('on'); drawer.setAttribute('aria-hidden','true'); render(); }
+function hideDrawer() { curNo = null; drawer.classList.remove('on'); scrim.classList.remove('on'); drawer.setAttribute('aria-hidden','true'); render(); }
 
 // ---------- modals ----------
 const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
@@ -558,9 +597,10 @@ function orderForm(source, edit = null) {
   $('#addline').onclick = () => { $('#lines').insertAdjacentHTML('beforeend', lrow); sum(); };
   $('#cx').onclick = () => modal.close();
   f.onsubmit = e => { e.preventDefault(); const pickup = f.delivery.value === 'pickup';
-    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتعدّل ${edit.no}`); openDrawer(edit.no); } catch (err) { toast(err.message); } return; }
-    const o = S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() });
-    closeModal(); toast(`اتسجل ${o.no}`); };
+    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتعدّل ${edit.no}`); openDrawer(edit.no); } catch (err) { fail(err.message); } return; }
+    const btn = f.querySelector('button.primary'); btn.disabled = true;
+    S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() })
+      .then(o => { closeModal(); toast(`اتسجل ${o.no}`); }).catch(err => { btn.disabled = false; fail(err.message); }); };
 }
 
 function adjustForm(sku) {
@@ -804,12 +844,12 @@ function renderBulk() {
     <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
   b.classList.add('on');
-  b.querySelectorAll('[data-bulk]').forEach(x => x.onclick = () => {
+  b.querySelectorAll('[data-bulk]').forEach(x => x.onclick = async () => {
     const to = x.dataset.bulk;
     if (to === 'clear') { picked.clear(); render(); return; }
     if (to === 'pack') { printPacking(list); return; }
     if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
-    if (['cancelled','failed','returned'].includes(to) && !confirm(`${S.STATUS[to]} لـ ${list.length} أوردر؟`)) return;
+    if (['cancelled','failed','returned'].includes(to) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟`, { danger: true })) return;
     let n = 0; list.forEach(o => { try { S.setStatus(o.no, to, to==='returned'?{returnReason:'أخرى'}:{}); n++; } catch {} });
     picked.clear(); render(); toast(`${n} أوردر ← ${S.STATUS[to]}`);
   });
@@ -823,13 +863,13 @@ async function awbPdf(nos) {
 async function bulkBosta(list, mode) {
   if (mode === 'bosta') {
     const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + o.total, 0);
-    if (!confirm(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
+    if (!await ask(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
     const ok = [], bad = [];
     for (const o of list) { toast(`${o.no}…`); try { await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }
     picked.clear(); render(); toast(`${ok.length} شحنة اتعملت${bad.length ? ` · ${bad.length} فشلت` : ''}`);
-    if (bad.length) alert(bad.join('\n'));
-    if (ok.length) setTimeout(() => awbPdf(ok).catch(e => toast(e.message)), 1500);
-  } else { toast('بنجيب البوالص…'); awbPdf(list.map(o => o.no)).catch(e => toast(e.message)); }
+    if (bad.length) fail(bad.join(' · '));
+    if (ok.length) setTimeout(() => awbPdf(ok).catch(e => fail(e.message)), 1500);
+  } else { toast('بنجيب البوالص…'); awbPdf(list.map(o => o.no)).catch(e => fail(e.message)); }
 }
 
 // ---------- command palette ----------
@@ -941,7 +981,10 @@ function bind() {
   view.querySelectorAll('.zfee').forEach(i => i.onchange = () => { const z = ZONES.find(x => x.key === i.dataset.z);
     const st = S.data().settings; st.zoneFees = { ...(st.zoneFees || {}), [z.key]: +i.value }; z.govs.forEach(g => S.setRate(g, i.value)); toast(`${z.name}: ${i.value} ج`); });
   view.querySelectorAll('.check input').forEach(c => c.onchange = () => { S.toggleCheck(+c.dataset.id); render(); });
-  view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { ordersFilter = b.dataset.f; kf = -1; render(); });
+  view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { ordersFilter = b.dataset.f; kf = -1; limit = 50; render(); });
+  view.querySelectorAll('.flt').forEach(x => x.onchange = () => { fl[x.dataset.k] = x.value; limit = 50; render(); });
+  $('#flt-x') && ($('#flt-x').onclick = () => { Object.assign(fl, { src: '', pay: '', gov: '', range: '', sort: 'new' }); render(); });
+  $('#more-rows') && ($('#more-rows').onclick = () => { limit += 50; render(); });
   const qi = $('#q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
   $('#new-web') && ($('#new-web').onclick = () => orderForm('shopify'));
@@ -958,8 +1001,8 @@ function bind() {
     const o = S.data().orders.find(x => x.no === b.dataset.no);
     window.open(S.waLink(o.phone, S.fill(S.template('followup').body, o)), '_blank', 'noopener');
     S.markFollowed(o.no); render(); toast('اتعلّمت إنها اتبعتت'); });
-  view.querySelectorAll('.tk').forEach(b => b.onclick = () => {
-    if (b.dataset.to === 'rejected' && !confirm('ترفض الطلب؟')) return;
+  view.querySelectorAll('.tk').forEach(b => b.onclick = async () => {
+    if (b.dataset.to === 'rejected' && !await ask('ترفض الطلب؟', { danger: true })) return;
     S.advanceTicket(+b.dataset.id, b.dataset.to); render(); toast(`طلب #${b.dataset.id} ← ${S.TICKET[b.dataset.to]}`); });
   view.querySelectorAll('.tpl-b').forEach(t => t.onchange = () => { S.updateTemplate(t.dataset.id, t.value); toast('الرد اتحفظ'); });
   view.querySelectorAll('.cp').forEach(b => b.onclick = async () => {
@@ -979,16 +1022,16 @@ function bind() {
   view.querySelectorAll('.tm-role').forEach(sel => sel.onchange = async () => {
     const prev = teamCache.find(m => m.email === sel.dataset.e)?.role; sel.disabled = true;
     try { await S.teamAdmin({ action:'setRole', email:sel.dataset.e, role:sel.value }); teamCache = null; render(); toast(`الدور اتغير لـ ${ROLE[sel.value]}`); }
-    catch (err) { toast(err.message); sel.value = prev; sel.disabled = false; } });
+    catch (err) { fail(err.message); sel.value = prev; sel.disabled = false; } });
   view.querySelectorAll('.tm').forEach(b => b.onclick = async () => {
     const a = b.dataset.a, e = b.dataset.e;
-    if (a === 'deactivate' && !confirm(`توقّف ${e}؟`)) return;
-    if (a === 'delete' && !confirm(`تمسح ${e} نهائيًا؟ الحساب هيتمسح ومش هيرجع، ولو عايزه تاني لازم تبعتله دعوة جديدة.`)) return;
+    if (a === 'deactivate' && !await ask(`توقّف ${e}؟`, { danger: true })) return;
+    if (a === 'delete' && !await ask(`تمسح ${e} نهائيًا؟ الحساب هيتمسح ومش هيرجع، ولو عايزه تاني لازم تبعتله دعوة جديدة.`, { danger: true })) return;
     b.disabled = true;
     try { await S.teamAdmin({ action:a, email:e }); teamCache = null; render();
       toast({ reset:'لينك الباسورد الجديد اتبعت', deactivate:'الحساب اتوقف', activate:'الحساب اشتغل', delete:'الحساب اتمسح' }[a]); }
-    catch (err) { toast(err.message); b.disabled = false; } });
-  $('#reset') && ($('#reset').onclick = () => { if (confirm('كل البيانات التجريبية هتتمسح من المتصفح ده. متأكد؟')) { S.resetDemo(); render(); } });
+    catch (err) { fail(err.message); b.disabled = false; } });
+  $('#reset') && ($('#reset').onclick = async () => { if (await ask('كل البيانات التجريبية هتتمسح من المتصفح ده. متأكد؟', { danger: true })) { S.resetDemo(); render(); } });
 }
 
 // ---------- boot: sign-in when running on Supabase ----------
@@ -1064,8 +1107,12 @@ function boot() {
     }
     document.querySelector('.me').innerHTML = `<span class="av">${initial(member.name)}</span><div><b>${esc(member.name)}</b><small>${ROLE[member.role] || member.role} · <a href="#" id="so">خروج</a></small></div>`;
     $('#so').onclick = e => { e.preventDefault(); S.signOut(); };
+    loadTeam();
     S.onRemote(ev => {
-      if (ev.error) return toast(ev.error);
+      if (ev.error) return fail(ev.error);
+      if (ev.collection === 'orders' && curNo && ev.id === curNo && !modal.open) {
+        if (document.activeElement?.closest('#drawer') && document.activeElement.matches('input,select,textarea')) { fail('الأوردر ده اتعدّل من حد تاني دلوقتي'); return; }
+        openDrawer(curNo); toast('الأوردر اتحدّث من حد تاني'); return; }
       if (modal.open || drawer.classList.contains('on') || document.activeElement?.matches('input,textarea')) { toast('فيه تحديث من حد في الفريق'); return; }
       render(); if (ev.collection === 'orders') toast('وصل تحديث جديد');
     });

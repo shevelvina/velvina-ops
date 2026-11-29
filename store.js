@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=28';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=30';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -105,11 +105,18 @@ export function shippingFee(subtotal, gov) {
   return r && r.fee != null ? Number(r.fee) : 0;
 }
 
-export function createOrder({ source, delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
+// order numbers come from a database sequence in the cloud, so two people can't get the same one.
+// Hand-made orders use WA- (WhatsApp) or M- (manual) so they never clash with Shopify's #numbers.
+async function nextNo(source) {
+  if (!cloud) return source === 'whatsapp' ? 'WA-' + String(++db.seq.wa).padStart(4,'0') : 'M-' + String(db.seq.m = (db.seq.m || 0) + 1).padStart(4,'0');
+  const { data, error } = await sb.rpc('next_order_no', { kind: source === 'whatsapp' ? 'whatsapp' : 'manual' });
+  if (error) throw new Error('مقدرناش ناخد رقم أوردر، جرّب تاني'); return data;
+}
+export async function createOrder({ source, delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
+  const no = await nextNo(source);
   const subtotal = lines.reduce((s,l) => s + item(l.sku).price * l.qty, 0);
   const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
   if (delivery === 'pickup') { gov = gov || '—'; address = address || 'استلام من عندنا'; }
-  const no = source === 'whatsapp' ? 'WA-' + String(++db.seq.wa).padStart(4,'0') : '#' + (1000 + db.orders.length + 1);
   const o = {
     no, source, delivery, name, phone, gov, address, payment, notes: notes||'',
     lines: lines.map(l => ({ ...l, price: item(l.sku).price })),
@@ -132,8 +139,20 @@ export function setStatus(no, to, extra = {}) {
     for (const [s,q] of Object.entries(consumption(o.lines))) if (item(s).kind === 'product') move(s, q, 'return', no);
   if (to === 'delivered') { o.deliveredAt = new Date().toISOString(); if (o.payment === 'cod') o.paid = true; }
   Object.assign(o, extra);
-  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || '' });
+  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || extra.cancelReason || '' });
   o.status = to; save();
+}
+
+// change status and get back a function that puts everything (order + stock) back as it was
+export function setStatusUndoable(no, to, extra = {}) {
+  const o = db.orders.find(x => x.no === no), before = JSON.parse(JSON.stringify(o)), m0 = db.moves.length;
+  setStatus(no, to, extra);
+  const made = db.moves.slice(0, db.moves.length - m0);
+  return () => {
+    for (const m of made) move(m.sku, -m.delta, 'manual', `${no} تراجع`);
+    Object.assign(db.orders.find(x => x.no === no), before, { events: [...before.events, { from: to, to: before.status, at: new Date().toISOString(), note: 'تراجع' }] });
+    save();
+  };
 }
 
 export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
@@ -321,12 +340,22 @@ function schedulePush() {
   clearTimeout(pushTimer); pushTimer = setTimeout(push, 120);
 }
 async function push() {
-  const rows = [];
+  let rows = []; const prevSnap = new Map(snap);
   for (const [key, r] of toRecords(db)) {
     const j = JSON.stringify(r.data);
     if (snap.get(key) !== j) { rows.push({ collection: r.collection, id: r.id, data: r.data, updated_at: new Date().toISOString() }); snap.set(key, j); }
   }
-  if (!rows.length) return;
+  // items: send the stock CHANGE, the database adds it atomically (two people packing at once can't overwrite each other)
+  for (const r of rows.filter(r => r.collection === 'items')) {
+    const old = JSON.parse(prevSnap.get(`items|${r.id}`) || 'null'), delta = (Number(r.data.stock) || 0) - (Number(old?.stock) || 0);
+    if (!old) continue;
+    const { data, error } = await sb.rpc('patch_item', { p_sku: r.id, p_delta: delta, p_patch: r.data });
+    if (error) { console.error(error); snap.delete(`items|${r.id}`); listeners.forEach(cb => cb({ error: 'المخزون ما اتحفظش، هنحاول تاني' })); setTimeout(schedulePush, 4000); continue; }
+    if (data) applyRecord({ collection: 'items', id: r.id, data });
+  }
+  const plain = rows.filter(r => r.collection !== 'items' || !prevSnap.get(`items|${r.id}`));
+  if (!plain.length) return;
+  rows = plain;
   const { error } = await sb.from('records').upsert(rows);
   if (error) { console.error(error); rows.forEach(r => snap.delete(`${r.collection}|${r.id}`)); listeners.forEach(cb => cb({ error: 'التعديل ما اتحفظش على السيرفر. هنحاول تاني.' })); setTimeout(schedulePush, 4000); }
 }
@@ -348,7 +377,7 @@ function live() {
   sb.channel('records').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => {
     const r = p.new; if (!r || !r.collection) return;
     if (snap.get(`${r.collection}|${r.id}`) === JSON.stringify(r.data)) return;   // our own echo
-    applyRecord(r); listeners.forEach(cb => cb({ by: r.updated_by, collection: r.collection }));
+    applyRecord(r); listeners.forEach(cb => cb({ by: r.updated_by, collection: r.collection, id: r.id }));
   }).subscribe();
 }
 

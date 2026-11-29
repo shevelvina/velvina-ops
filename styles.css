@@ -3,7 +3,7 @@
   --surface:#FAF7F7;            /* cards — never pure white */
   --sunk:#EFE8E9;               /* inputs, hovers */
   --line:rgba(74,42,49,.09); --line-2:rgba(74,42,49,.16);
-  --text-2:rgba(74,42,49,.62); --text-3:rgba(74,42,49,.42);
+  --text-2:rgba(74,42,49,.74); --text-3:rgba(74,42,49,.64);
   --pink-soft:rgba(225,132,152,.14);
   --ok:#5F8A6B; --ok-soft:rgba(95,138,107,.12);
   --warn:#B9822F; --warn-soft:rgba(185,130,47,.13);
@@ -516,4 +516,39 @@ nav a.more{display:none}
   nav.open{flex-wrap:wrap}
   nav.open::before{content:"";order:-1}
   nav.open a.extra{order:-1;flex:0 0 100%}
+}
+
+/* 2026-11-29 · E/F */
+.toast{display:flex;align-items:center;gap:12px}
+.toast.err{background:var(--bad,#b3261e)}
+.toast.act{pointer-events:auto}
+.toast button{background:transparent;color:var(--pink);border:0;font:inherit;font-weight:600;padding:2px 4px;cursor:pointer}
+.toast.err button{color:var(--paper)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.filters select{width:auto;min-width:0;padding:6px 10px;font-size:12.5px}
+.tabs{overflow-x:auto;scrollbar-width:none}
+
+/* 2026-11-29 · G/H — readable type, real tap targets */
+body{font-size:14px}
+td .sub-t,.sub-t{font-size:12px}
+.note,.kpi .s,.kpi .k,.pill,.tagx,label.f{font-size:12px}
+nav a{font-size:13.5px}
+button.small,.btn.small{min-height:34px;font-size:12.5px}
+#ask{border:0;border-radius:var(--r-lg);background:var(--surface);color:var(--ink);padding:22px;max-width:360px;width:calc(100% - 32px);box-shadow:0 20px 60px rgba(74,42,49,.25)}
+#ask::backdrop{background:rgba(74,42,49,.35)}
+#ask p{margin:0 0 18px;font-size:14.5px;line-height:1.6}
+#ask .m-foot{padding:0;border:0;display:flex;gap:8px}
+.boot-load{display:flex;flex-direction:column;gap:12px;padding-top:8px}
+.boot-load i{display:block;height:64px;border-radius:var(--r-lg);background:linear-gradient(90deg,var(--sunk),var(--surface),var(--sunk));background-size:200% 100%;animation:shim 1.2s linear infinite}
+.boot-load i:first-child{height:34px;width:40%}
+@keyframes shim{to{background-position:-200% 0}}
+@media (max-width:860px){
+  body{font-size:15px}
+  td .sub-t,.sub-t{font-size:12.5px}
+  nav a{font-size:11px}
+  button,.btn,button.small,.btn.small{min-height:42px}
+  input,select,textarea{min-height:42px;font-size:16px}
+  .cb{min-height:0;width:20px;height:20px}
+  kbd,.top-actions kbd,.cmdk-foot{display:none!important}
+  nav a{min-height:52px}
 }
