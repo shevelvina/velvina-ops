@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=26';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=28';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -137,6 +137,39 @@ export function setStatus(no, to, extra = {}) {
 }
 
 export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
+
+// what packing this order would take from the shelf, and what's missing
+export function shortages(no) {
+  const o = db.orders.find(x => x.no === no);
+  return Object.entries(consumption(o.lines)).map(([sku, need]) => ({ sku, name: item(sku).name, need, have: item(sku).stock }))
+    .filter(x => x.have < x.need);
+}
+
+// units held by open orders that haven't been packed yet (new / confirmed)
+export function reserved() {
+  const out = {};
+  for (const o of db.orders) if (['new', 'confirmed'].includes(o.status))
+    for (const [sku, q] of Object.entries(consumption(o.lines))) if (item(sku).kind === 'product') out[sku] = (out[sku] || 0) + q;
+  return out;
+}
+
+// edit an order until it's handed to the courier
+export const EDITABLE = ['new', 'confirmed', 'packing', 'ready_pickup'];
+export function editOrder(no, { delivery, name, phone, gov, address, payment, lines, notes }) {
+  const o = db.orders.find(x => x.no === no);
+  if (!EDITABLE.includes(o.status)) throw new Error('الأوردر اتشحن، مينفعش يتعدّل');
+  const packed = ['packing', 'ready_pickup'].includes(o.status);
+  if (packed) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, q, 'manual', `${no} تعديل`);
+  const subtotal = lines.reduce((t, l) => t + item(l.sku).price * l.qty, 0);
+  const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
+  Object.assign(o, { delivery, name, phone, payment, notes: notes || '',
+    gov: delivery === 'pickup' ? '—' : gov, address: delivery === 'pickup' ? 'استلام من عندنا' : address,
+    lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal, fee, total: subtotal + fee,
+    paid: payment === 'xpay' ? true : o.paid && o.payment === payment });
+  if (packed) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, -q, 'order', `${no} تعديل`);
+  o.events.push({ from: o.status, to: o.status, at: new Date().toISOString(), note: 'اتعدّل' });
+  save();
+}
 
 export function adjustStock(sku, delta, reason) { move(sku, delta, reason, 'يدوي'); save(); }
 
@@ -376,8 +409,8 @@ export async function auditList({ actor = '', collection = '', before = null, li
 }
 
 // Bosta (server function holds the API key)
-export async function bostaCall(action, no) {
-  const { data, error } = await sb.functions.invoke('bosta', { body: { action, no } });
+export async function bostaCall(action, no, extra = {}) {
+  const { data, error } = await sb.functions.invoke('bosta', { body: { action, no, ...extra } });
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
   if (data?.error) throw new Error(data.error);
   return data;

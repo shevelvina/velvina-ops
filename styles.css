@@ -501,3 +501,19 @@ th{position:static}
 /* reports */
 .rep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 12px}
 .check .area{margin-inline-start:auto;font-size:12px}
+
+/* 2026-11-29 · C/D */
+.who > div > span{display:block}
+.pill.late{margin-top:4px;font-size:10.5px}
+nav a.more{display:none}
+@media (max-width:860px){
+  nav{overflow:visible;position:relative}
+  nav a{flex:1;min-width:0;white-space:nowrap}
+  nav a span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  nav a.extra{display:none}
+  nav a.more{display:flex}
+  nav.open a.extra{display:flex;position:static;flex-direction:row;font-size:13px;gap:10px;padding:10px 12px;justify-content:flex-start}
+  nav.open{flex-wrap:wrap}
+  nav.open::before{content:"";order:-1}
+  nav.open a.extra{order:-1;flex:0 0 100%}
+}

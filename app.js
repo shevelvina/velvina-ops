@@ -1,4 +1,4 @@
-import * as S from './store.js?v=26';
+import * as S from './store.js?v=28';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -10,12 +10,15 @@ const egp = n => `<span><span class="num">${Number(n||0).toLocaleString('en-US')
 const date = iso => iso ? new Date(iso).toLocaleDateString('ar-EG',{day:'numeric',month:'short'}) : '—';
 const time = iso => new Date(iso).toLocaleString('ar-EG',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
 const days = iso => Math.floor((Date.now() - new Date(iso)) / 864e5);
-const ago = iso => { const d = days(iso); return d === 0 ? 'النهارده' : d === 1 ? 'امبارح' : `من ${d} أيام`; };
+const hm = iso => new Date(iso).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
+const ago = iso => { const d = days(iso); return d === 0 ? `النهارده ${hm(iso)}` : d === 1 ? `امبارح ${hm(iso)}` : `من ${d} أيام`; };
+const isLate = o => o.status === 'new' && Date.now() - new Date(o.createdAt) > 864e5;
 const initial = n => esc((n||'؟').trim()[0]);
 const pill = st => `<span class="pill ${st}"><i class="dot"></i>${S.STATUS[st]}</span>`;
 const lineTxt = o => o.lines.map(l => `${esc(S.item(l.sku).name)}${l.qty>1?` ×${l.qty}`:''}`).join(' · ');
 const isOpen = o => !['delivered','cancelled','returned'].includes(o.status);
-const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && i.stock <= i.min);
+const HIDDEN_SKU = ['PK-BOTTLE','PK-LABEL'];   // come with the product from the factory, never tracked
+const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && !HIDDEN_SKU.includes(i.sku) && i.stock <= i.min);
 const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); };
 
 const I = {
@@ -47,25 +50,48 @@ const NAV = [
 ];
 const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', inventory:'المخزون', checklist:'تشيك ليست الإطلاق', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل', finance:'المالية', reports:'التقارير' };
 
+const PRIMARY = ['today','orders','shipping','inventory'];
+document.addEventListener('click', () => $('#nav')?.classList.remove('open'));
 function renderNav(v) {
   const newCount = S.data().orders.filter(o => o.status === 'new').length;
   const isAdmin = S.cloud && S.auth().member?.role === 'admin';
   $('#nav').innerHTML = NAV.map(([g, items]) => [g, items.filter(([k]) => canSee(k))]).filter(([, items]) => items.length).map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, t, soon]) =>
-    `<a data-view="${k}" data-label="${t}" class="${k===v?'on':''} ${soon?'soon':''}">${icon(k)}<span>${t}</span>${k==='orders'&&newCount?`<span class="count">${newCount}</span>`:''}</a>`).join('')).join('');
-  $('#nav').querySelectorAll('a:not(.soon)').forEach(a => a.onclick = () => location.hash = a.dataset.view);
+    `<a data-view="${k}" data-label="${t}" class="${k===v?'on':''} ${soon?'soon':''} ${PRIMARY.includes(k)?'':'extra'}">${icon(k)}<span>${t}</span>${k==='orders'&&newCount?`<span class="count">${newCount}</span>`:''}</a>`).join('')).join('');
+  const extraOn = [...$('#nav').querySelectorAll('a.extra')].some(a => a.classList.contains('on'));
+  $('#nav').insertAdjacentHTML('beforeend', `<a class="more ${extraOn?'on':''}" data-label="المزيد"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>المزيد</span></a>`);
+  $('#nav').classList.remove('open');
+  $('#nav .more').onclick = e => { e.stopPropagation(); $('#nav').classList.toggle('open'); };
+  $('#nav').querySelectorAll('a:not(.soon):not(.more)').forEach(a => a.onclick = () => location.hash = a.dataset.view);
 }
 
 // ---------- shared blocks ----------
 const picked = new Set();
+let TEAM = [];
+const loadTeam = () => S.cloud && !TEAM.length && S.teamList().then(t => { TEAM = t.filter(m => m.active); }).catch(() => {});
+const meName = () => S.auth().member?.name || '';
+function printPacking(list) {
+  const w = window.open('', '_blank'); if (!w) return toast('افتح النوافذ المنبثقة');
+  w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Packing list</title><style>
+    body{font:13px/1.5 system-ui,sans-serif;color:#4A2A31;margin:0;background:#F5F0F1}
+    .p{page-break-after:always;padding:24px 28px;border-bottom:1px dashed #E18498}.p:last-child{page-break-after:auto}
+    h2{margin:0 0 2px;font-size:20px}small{color:#8a6b72}table{width:100%;border-collapse:collapse;margin:12px 0}
+    td{padding:6px 0;border-bottom:1px solid #e6d9dc}td:last-child{text-align:left;font-weight:600}.box{display:inline-block;width:14px;height:14px;border:1.5px solid #4A2A31;margin-inline-end:8px;vertical-align:-2px}
+    @media print{body{background:none}}</style></head><body>${list.map(o => `<div class="p">
+    <h2 dir="ltr" style="text-align:right">${esc(o.no)}</h2><small>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span> · ${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}${o.tracking?` · <span dir="ltr">${esc(o.tracking)}</span>`:''}</small>
+    <table>${o.lines.map(l => `<tr><td><span class="box"></span><span dir="ltr">${esc(S.item(l.sku).name)}</span></td><td dir="ltr">×${l.qty}</td></tr>`).join('')}
+    <tr><td><span class="box"></span>كارت شكر + شنطة</td><td></td></tr></table>
+    ${o.notes?`<div>ملاحظات: ${esc(o.notes)}</div>`:''}<div>${o.payment==='cod'&&!o.paid?`تحصيل ${o.total} ج`:'مدفوع'}</div></div>`).join('')}</body></html>`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
 let flashNo = null;
 function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '' } = {}) {
-  if (!rows.length) return `<div class="card">${empty(emptyT, emptyS, 'orders')}</div>`;
+  if (!rows.length) return `<div class="card">${empty(emptyT, emptyS, 'orders')}<div style="text-align:center;margin:-24px 0 28px"><button class="small new-wa">${icon('plus')}أوردر جديد</button></div></div>`;
   const all = rows.every(o => picked.has(o.no));
   return `<div class="card table"><table>
     <thead><tr><th class="sel"><input type="checkbox" class="cb pick-all" ${all?'checked':''} aria-label="اختار الكل"></th><th>الأوردر</th><th>العميلة</th><th>المنتجات</th><th>التوصيل</th><th>الحالة</th><th class="end">الإجمالي</th></tr></thead>
     <tbody>${rows.map(o => `<tr class="click ${picked.has(o.no)?'picked':''} ${flashNo===o.no?'flash':''}" data-no="${esc(o.no)}">
       <td class="sel"><input type="checkbox" class="cb pick" data-no="${esc(o.no)}" ${picked.has(o.no)?'checked':''} aria-label="اختار"></td>
-      <td><span class="main-t en">${esc(o.no)}</span><span class="sub-t">${ago(o.createdAt)}</span></td>
+      <td><span class="main-t en">${esc(o.no)}</span><span class="sub-t">${ago(o.createdAt)}</span>${isLate(o)?'<span class="pill low late"><i class="dot"></i>متأخر</span>':''}</td>
       <td><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
       <td><span class="en">${lineTxt(o)}</span></td>
       <td>${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${o.payment==='cod'?'دفع عند الاستلام':'xpay · مدفوع'}</span></td>
@@ -74,11 +100,13 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '' 
 }
 
 function stockTable(items) {
+  const res = S.reserved(), prod = items.some(i => i.kind === 'product');
   return `<div class="card table"><table>
-    <thead><tr><th>الصنف</th><th>الكمية</th><th>الحد الأدنى</th><th>الحالة</th><th class="end"></th></tr></thead>
-    <tbody>${items.map(i => { const low = i.stock <= i.min, pct = Math.min(100, i.min ? i.stock / (i.min*3) * 100 : 100);
+    <thead><tr><th>الصنف</th><th>على الرف</th>${prod?'<th>محجوز</th><th>متاح</th>':''}<th>الحد الأدنى</th><th>الحالة</th><th class="end"></th></tr></thead>
+    <tbody>${items.map(i => { const low = i.stock <= i.min, pct = Math.max(0, Math.min(100, i.min ? i.stock / (i.min*3) * 100 : 100)), r = res[i.sku] || 0, av = i.stock - r;
       return `<tr><td><span class="main-t en">${esc(i.name)}</span><span class="sub-t en">${esc(i.sku)}</span></td>
       <td><div class="meter ${low?'low':''}"><span class="num">${i.stock}</span><span class="bar"><i style="width:${pct}%"></i></span></div></td>
+      ${prod?`<td class="num" style="text-align:right">${r||'—'}</td><td class="num" style="text-align:right;${av<0?'color:var(--bad)':''}">${av}</td>`:''}
       <td class="num" style="text-align:right">${i.min}</td>
       <td>${low ? '<span class="pill low"><i class="dot"></i>اطلب دلوقتي</span>' : '<span class="pill ok"><i class="dot"></i>كويس</span>'}</td>
       <td class="end"><button class="small ghost adj" data-sku="${i.sku}">تعديل</button></td></tr>`; }).join('')}</tbody></table></div>`;
@@ -93,26 +121,30 @@ let ordersFilter = 'open', q = '';
 const views = {
   today() {
     const d = S.data(), o = d.orders;
-    const unconfirmed = o.filter(x => x.status === 'new');
+    const oldest = (a, b) => new Date(a.createdAt) - new Date(b.createdAt);
+    const unconfirmed = o.filter(x => x.status === 'new').sort(oldest);
     const toPack = o.filter(x => ['confirmed','packing'].includes(x.status));
     const ready = o.filter(x => x.status === 'ready_pickup');
     const failed = o.filter(x => x.status === 'failed');
     const late = o.filter(x => ['handed_to_bosta','in_transit'].includes(x.status) && days(x.events.at(-1).at) > 4);
     const low = lowItems(), todo = d.checklist.filter(c => !c.done).length;
+    const role = isManager() ? 'all' : S.auth().member?.role, sees = r => role === 'all' || r.includes(role);
     const greet = new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير';
     return `
-      <div class="head"><div><h1 class="ar">${greet}</h1><p>${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})} · ده اللي محتاج حد يتحرك عليه.</p></div></div>
+      <div class="head"><div><h1 class="ar">${greet}</h1><p>${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
       <div class="kpis">
-        ${kpi('مستني تأكيد', unconfirmed.length, 'كلّم العميلة قبل التجهيز', { dot:'var(--pink)', go:'orders:new' })}
-        ${kpi('للتجهيز', toPack.length, 'اتأكد ومستني يتغلّف', { dot:'var(--warn)', go:'orders:confirmed' })}
-        ${kpi('فشل التوصيل', failed.length, failed.length ? 'محتاج متابعة النهارده' : 'مفيش مشاكل', { dot:'var(--bad)', alert:failed.length>0, go:'orders:failed' })}
-        ${kpi('أصناف قرّبت تخلص', low.length, low.length ? 'راجع المخزون' : 'المخزون كويس', { alert:low.length>0, go:'inventory' })}
+        ${kpi('مستني تأكيد', unconfirmed.length, unconfirmed.some(isLate) ? `${unconfirmed.filter(isLate).length} متأخر` : '', { dot:'var(--pink)', go:'orders:new' })}
+        ${kpi('للتجهيز', toPack.length, '', { dot:'var(--warn)', go:'orders:confirmed' })}
+        ${kpi('فشل التوصيل', failed.length, '', { dot:'var(--bad)', alert:failed.length>0, go:'orders:failed' })}
+        ${kpi('أصناف قرّبت تخلص', low.length, '', { alert:low.length>0, go:'inventory' })}
       </div>
-      <h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span></h2>
-      ${ordersTable(unconfirmed, { emptyT:'كله متأكد', emptyS:'مفيش أوردرات مستنية تأكيد.' })}
-      ${ready.length ? `<h2>جاهز ومستني العميلة تيجي <span class="n">${ready.length}</span></h2>${ordersTable(ready)}` : ''}
-      ${late.length ? `<h2>شحنات متأخرة أكتر من 4 أيام <span class="n">${late.length}</span></h2>${ordersTable(late)}` : ''}
-      ${low.length ? `<h2>قرّب يخلص <span class="n">${low.length}</span></h2>${stockTable(low)}` : ''}
+      ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span></h2>
+      ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
+      ${sees(['fulfil']) ? `<h2>للتجهيز <span class="n">${toPack.length}</span>${toPack.length?'<span class="grow"></span><button class="small ghost" id="pack-all">طباعة قايمة التجهيز</button>':''}</h2>${ordersTable(toPack, { emptyT:'مفيش حاجة للتجهيز' })}` : ''}
+      ${sees(['confirm','support']) && failed.length ? `<h2>فشل التوصيل <span class="n">${failed.length}</span></h2>${ordersTable(failed)}` : ''}
+      ${sees(['fulfil','support']) && ready.length ? `<h2>جاهز ومستني العميلة تيجي <span class="n">${ready.length}</span></h2>${ordersTable(ready)}` : ''}
+      ${sees(['support']) && late.length ? `<h2>شحنات متأخرة أكتر من 4 أيام <span class="n">${late.length}</span></h2>${ordersTable(late)}` : ''}
+      ${sees(['fulfil']) && low.length ? `<h2>قرّب يخلص <span class="n">${low.length}</span></h2>${stockTable(low)}` : ''}
       ${todo && isManager() ? `<h2>الإطلاق<span class="grow"></span><button class="small ghost" data-go="checklist">${todo} بند باقي ←</button></h2>` : ''}`;
   },
 
@@ -121,9 +153,10 @@ const views = {
     const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['delivered','اتسلم'],['all','الكل',all]]
       .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
     let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
+    if (ordersFilter === 'new') rows = [...rows].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     if (q) rows = rows.filter(o => [o.no,o.name,o.phone].join(' ').toLowerCase().includes(q.toLowerCase()));
     return `
-      <div class="head"><div><h1 class="ar">الطلبات</h1><p>الموقع وواتساب والاستلام من عندنا في مكان واحد. أوردر الدفع عند الاستلام لازم يتأكد الأول.</p></div>
+      <div class="head"><div><h1 class="ar">الطلبات</h1></div>
         <span class="grow"></span><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، أو موبايل" value="${esc(q)}"><kbd>/</kbd></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,l],i) => `<button data-f="${k}" class="${k===ordersFilter?'on':''}" title="${i<9?i+1:''}">${t} <span class="c">${l.length}</span></button>`).join('')}</div>
       ${ordersTable(rows, { emptyT: q ? 'مفيش نتايج' : 'مفيش طلبات هنا', emptyS: q ? 'جرّب رقم أو اسم تاني.' : 'أول ما يدخل أوردر هيظهر هنا.' })}`;
@@ -138,7 +171,7 @@ const views = {
     const filled = d.rates.filter(r => r.fee != null).length;
     const reasons = {}; returned.forEach(o => reasons[o.returnReason||'غير محدد'] = (reasons[o.returnReason||'غير محدد']||0)+1);
     return `
-      <div class="head"><div><h1 class="ar">الشحن</h1><p>Bosta لسه مش متربطة، فرقم الشحنة والحالة بيتسجلوا بالإيد لحد ما نربطها.</p></div></div>
+      <div class="head"><div><h1 class="ar">الشحن</h1></div></div>
       <div class="kpis">
         ${kpi('في الطريق', inFlight.filter(o=>o.status!=='failed').length, 'مع Bosta دلوقتي')}
         ${kpi('فشل التوصيل', inFlight.filter(o=>o.status==='failed').length, 'محتاج تواصل مع العميلة', { alert: inFlight.some(o=>o.status==='failed') })}
@@ -157,12 +190,12 @@ const views = {
 
   inventory() {
     const d = S.data();
-    const prods = d.items.filter(i => i.kind === 'product'), pk = d.items.filter(i => i.kind === 'packaging');
+    const prods = d.items.filter(i => i.kind === 'product'), pk = d.items.filter(i => i.kind === 'packaging' && !HIDDEN_SKU.includes(i.sku));
     const total = prods.reduce((s,i) => s + i.stock, 0);
     const MOVE = {order:'أوردر',return:'مرتجع',batch:'دفعة',count:'جرد',damage:'تالف',manual:'يدوي'};
     const steps = ['ordered','producing','arrived','counted'];
     return `
-      <div class="head"><div><h1 class="ar">المخزون</h1><p>الكمية بتتخصم لما الأوردر يدخل "بيتجهز"، وبترجع لما الشحنة ترجع المخزن فعلًا. The Trio بيخصم ريحة من كل نوع وعلبة Trio.</p></div>
+      <div class="head"><div><h1 class="ar">المخزون</h1></div>
         <span class="grow"></span><button class="primary" id="new-batch">${icon('plus')}دفعة تصنيع</button></div>
       <div class="kpis">
         ${prods.map(i => kpi(`<span class="en">${esc(i.name)}</span>`, `<span class="num">${i.stock}</span>`, i.stock <= i.min ? `تحت الحد (${i.min})` : `الحد الأدنى ${i.min}`, { alert: i.stock <= i.min })).join('')}
@@ -194,7 +227,7 @@ const views = {
     const tabs = [['all','الكل',all],['new','أول أوردر'],['repeat','رجعت تشتري',repeat],['vip','VIP'],['risk','رفضت استلام',risk]]
       .map(([k,t,n]) => [k,t,n ?? S.customers().filter(c => c.tags.some(x => x[0]===k)).length]);
     return `
-      <div class="head"><div><h1 class="ar">العملاء</h1><p>كل عميلة اشترت، بتتجمع أوردراتها برقم الموبايل.</p></div>
+      <div class="head"><div><h1 class="ar">العملاء</h1></div>
         <span class="grow"></span><div class="search">${icon('search')}<input id="cq2" placeholder="اسم، موبايل، أو محافظة" value="${esc(cq2)}"></div></div>
       <div class="kpis">
         ${kpi('العملاء', all, 'عميلة عملت أوردر واحد على الأقل')}
@@ -246,7 +279,7 @@ const views = {
         <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${t.id}">نسخ</button></div>
           <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
     }
-    return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1><p>المتابعة بعد الاستلام، والمرتجعات والاستبدال، والردود الجاهزة على واتساب.</p></div></div>
+    return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,n]) => `<button data-st="${k}" class="${k===supTab?'on':''}">${t} <span class="c">${n}</span></button>`).join('')}</div>
       ${body}`;
   },
@@ -255,7 +288,7 @@ const views = {
     if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
     if (!teamCache) { S.teamList().then(t => { teamCache = t; if (lastView === 'team') render(); }).catch(e => toast(e.message)); }
     const t = teamCache || [];
-    return `<div class="head"><div><h1 class="ar">الفريق</h1><p>مفيش تسجيل من بره. إنت بتضيف الشخص، فيوصله إيميل دعوة يختار منه الباسورد بتاعه. ولو نسيه، ابعتله لينك جديد من هنا.</p></div>
+    return `<div class="head"><div><h1 class="ar">الفريق</h1></div>
         <span class="grow"></span>${isAdminUser() ? `<button class="primary" id="invite">${icon('plus')}دعوة شخص</button>` : ''}</div>
       ${teamCache ? `<div class="card table"><table><thead><tr><th>الشخص</th><th>الدور</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
         ${t.map(m => `<tr><td><div class="who"><span class="av">${initial(m.name)}</span><div><span class="main-t">${esc(m.name)}</span><span class="sub-t en">${esc(m.email)}</span></div></div></td>
@@ -369,14 +402,14 @@ const views = {
     const c = S.data().checklist, done = c.filter(x => x.done).length, pct = Math.round(done/c.length*100);
     const groups = {}; c.forEach(x => (groups[x.area] ||= []).push(x));
     return `
-      <div class="head"><div><h1 class="ar">تشيك ليست الإطلاق</h1><p>كل اللي لازم يخلص قبل ما المتجر يفتح.</p></div></div>
+      <div class="head"><div><h1 class="ar">تشيك ليست الإطلاق</h1></div></div>
       <div class="card prog"><span class="ring" style="--p:${pct}"></span><div><b>${done}<span class="note"> / ${c.length}</span></b><div class="note">${pct === 100 ? 'جاهزين للإطلاق' : `باقي ${c.length - done} بند`}</div></div></div>
       ${Object.entries(groups).map(([g, items]) => `<div class="cgroup"><h3>${esc(g)}</h3><div class="card">
         ${items.map(x => `<label class="check ${x.done?'done':''}"><input type="checkbox" data-id="${x.id}" ${x.done?'checked':''}><span>${esc(x.title)}</span></label>`).join('')}
       </div></div>`).join('')}
       <h2>البيانات</h2>
       <div class="card" style="padding:16px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-        <p class="note" style="margin:0;flex:1;min-width:220px">${S.cloud ? 'البيانات متشاركة مع الفريق على Supabase، وأي تعديل بيظهر عند الكل على طول.' : 'النسخة دي تجريبية، والبيانات محفوظة على الجهاز ده بس.'}</p>
+        <p class="note" style="margin:0;flex:1;min-width:220px">${S.cloud ? '' : 'نسخة تجريبية'}</p>
         <button id="export">${icon('down')}نسخة احتياطية</button>${S.cloud ? '' : '<button class="ghost danger" id="reset">ابدأ من الأول</button>'}
       </div>`;
   },
@@ -391,6 +424,10 @@ function openDrawer(no) {
   const pickup = o.delivery === 'pickup', next = S.nextFor(o);
   const flow = FLOW[pickup ? 'pickup' : 'bosta'], at = flow.indexOf(o.status);
   const wa = `https://wa.me/${o.phone.replace(/\D/g,'').replace(/^0/,'20')}`;
+  loadTeam();
+  const viaBosta = S.cloud && !pickup;
+  if (viaBosta) next.splice(0, next.length, ...next.filter(s => s !== 'handed_to_bosta'));
+  const short = ['new','confirmed'].includes(o.status) ? S.shortages(no) : [];
   const primary = next.find(s => !['cancelled','failed','returned'].includes(s));
   const secondary = next.filter(s => s !== primary);
   dbody.innerHTML = `
@@ -400,23 +437,23 @@ function openDrawer(no) {
     </div>
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
-      ${o.status==='new' && o.payment==='cod' && !pickup ? '<div class="card d-card note">كلّم العميلة أو ابعتلها، وأكّد العنوان والميعاد قبل ما تضغط "اتأكد".</div>' : ''}
-      ${o.status==='ready_pickup' ? '<div class="card d-card note">ابعت للعميلة إن الأوردر جاهز واتفقوا على ميعاد. لو ما جاتش، "اتلغى" بيرجّع كل حاجة للمخزون.</div>' : ''}
+      ${short.length ? `<div class="card d-card note" style="color:var(--bad)">ناقص في المخزون: <span class="en">${short.map(x => `${esc(x.name)} ${x.have}/${x.need}`).join(' · ')}</span></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
         <div class="who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
-          <a class="btn small" style="margin-inline-start:auto;text-decoration:none" href="${wa}" target="_blank" rel="noopener">${icon('wa')}واتساب</a></div>
+          <a class="btn small" style="margin-inline-start:auto;text-decoration:none" href="tel:${esc(o.phone.replace(/[^\d+]/g,''))}">اتصال</a>
+          <a class="btn small" style="text-decoration:none" href="${wa}" target="_blank" rel="noopener">${icon('wa')}واتساب</a></div>
         <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select>
         <dl class="kv">${pickup ? '<dt>الاستلام</dt><dd>من عندنا</dd>' : `<dt>المحافظة</dt><dd>${esc(o.gov)}</dd><dt>العنوان</dt><dd>${esc(o.address)}</dd>`}
         ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl></div></div>
-      <div class="d-sec"><h4>المنتجات</h4><div class="card d-card lines-l">
+      <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.EDITABLE.includes(o.status)?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span>${egp(l.price*l.qty)}</div>`).join('')}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         <div class="tot"><span>الإجمالي</span>${egp(o.total)}</div></div></div>
       <div class="d-sec"><h4>التشغيل</h4><div class="grid2">
-        <div><label class="f">المسؤول</label><input id="asg" value="${esc(o.assignee)}" placeholder="اسم الشخص"></div>
+        <div><label class="f">المسؤول</label><input id="asg" list="team-dl" value="${esc(o.assignee)}" placeholder="اسم الشخص"><datalist id="team-dl">${TEAM.map(m => `<option value="${esc(m.name)}">`).join('')}</datalist></div>
         ${pickup ? '' : `<div><label class="f">رقم شحنة Bosta</label><input id="trk" class="en" value="${esc(o.tracking)}" placeholder="—"></div>`}
       </div>
-      ${S.cloud && !pickup && (o.status === 'packing' || o.tracking) ? `<div class="bosta-row">
+      ${viaBosta && (o.status === 'packing' || o.tracking) ? `<div class="bosta-row">
         ${o.tracking ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://bosta.co/tracking-shipment/?track_num=${encodeURIComponent(o.tracking)}">تتبّع ${esc(o.tracking)}</a>
           <button class="small" id="b-awb">البوليصة</button>${o.bostaState ? `<span class="tagx">Bosta ${o.bostaState}</span>` : ''}`
         : `<button class="primary small" id="b-create">اعمل شحنة Bosta</button>`}</div>` : ''}
@@ -425,7 +462,9 @@ function openDrawer(no) {
     </div>
     ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
       ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}</div>` : ''}`;
-  const persist = () => S.updateOrder(no, { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) });
+  const persist = () => { const p = { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) };
+    if (Object.keys(p).some(k => (o[k] || '') !== p[k])) { S.updateOrder(no, p); toast('اتحفظ'); } };
+  ['#asg','#trk'].forEach(id => $(id) && ($(id).onchange = persist));
   const printAwb = async () => {
     toast('بنجيب البوليصة…');
     const { pdf } = await S.bostaCall('awb', no);
@@ -438,12 +477,16 @@ function openDrawer(no) {
     e.target.disabled = true; persist();
     try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => toast(err.message)), 1500); }
     catch (err) { toast(err.message); e.target.disabled = false; } });
+  $('#d-pack').onclick = () => printPacking([o]);
+  $('#d-edit') && ($('#d-edit').onclick = () => { persist(); hideDrawer(); orderForm(o.source, o); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
   $('#dx').onclick = () => { persist(); hideDrawer(); };
   scrim.onclick = () => { persist(); hideDrawer(); };
   dbody.querySelectorAll('.go').forEach(b => b.onclick = () => {
+    if (!$('#asg').value.trim() && meName()) $('#asg').value = meName();
     persist(); const to = b.dataset.to;
+    if (to === 'packing' && S.shortages(no).length && !confirm('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
     if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !confirm('مفيش رقم شحنة. تكمّل؟')) return;
     if (to === 'cancelled' && !confirm('تلغي الأوردر؟')) return;
     try { S.setStatus(no, to, to==='returned' ? { returnReason: $('#rsn').value } : {});
@@ -462,11 +505,11 @@ function hideDrawer() { drawer.classList.remove('on'); scrim.classList.remove('o
 const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
 const closeModal = () => { modal.close(); render(); };
 
-function orderForm(source) {
+function orderForm(source, edit = null) {
   const opts = S.data().items.filter(i => i.kind !== 'packaging').map(i => `<option value="${i.sku}">${i.name} · ${i.price} ج</option>`).join('');
   const lrow = `<div class="lrow"><select name="sku">${opts}</select><input name="qty" type="number" min="1" value="1" class="num"><button type="button" class="ghost small rm" aria-label="شيل">${icon('x')}</button></div>`;
   openModal(`<form id="of">
-    <div class="m-head"><h3>${source==='whatsapp'?'أوردر واتساب جديد':'أوردر موقع (تجريبي)'}</h3><p>${source==='whatsapp'?'أوردر جه على واتساب. هيتسجل هنا وبعدين يتبعت لـ Shopify.':'لحد ما Shopify يتربط.'}</p></div>
+    <div class="m-head"><h3>${edit ? `تعديل <span class="en">${esc(edit.no)}</span>` : source==='whatsapp'?'أوردر واتساب جديد':'أوردر موقع'}</h3></div>
     <div class="m-body">
       <div class="seg">
         <label><input type="radio" name="delivery" value="bosta" checked><span><b>شحن Bosta</b><small>توصيل للعنوان</small></span></label>
@@ -482,15 +525,31 @@ function orderForm(source) {
       <label class="f">المنتجات</label><div id="lines">${lrow}</div>
       <button type="button" class="ghost small" id="addline">${icon('plus')}منتج تاني</button>
       <label class="f">ملاحظات</label><textarea name="notes" rows="2"></textarea>
+      <div class="note" id="warn" style="color:var(--bad)" hidden></div>
     </div>
-    <div class="m-foot"><button class="primary">حفظ الأوردر</button><button type="button" class="ghost" id="cx">إلغاء</button><span class="sum" id="sum"></span></div>
+    <div class="m-foot"><button class="primary">${edit?'حفظ التعديل':'حفظ الأوردر'}</button><button type="button" class="ghost" id="cx">إلغاء</button><span class="sum" id="sum"></span></div>
   </form>`);
   const f = $('#of');
+  if (edit) {
+    f.delivery.value = edit.delivery || 'bosta'; f.name.value = edit.name; f.phone.value = edit.phone; f.payment.value = edit.payment; f.notes.value = edit.notes || '';
+    if (edit.delivery !== 'pickup') { f.gov.value = edit.gov; f.address.value = edit.address; }
+    $('#lines').innerHTML = edit.lines.map(() => lrow).join('');
+    f.querySelectorAll('.lrow').forEach((r, i) => { r.querySelector('select').value = edit.lines[i].sku; r.querySelector('input').value = edit.lines[i].qty; });
+  }
+  f.phone.addEventListener('change', () => {
+    if (edit) return; const k = f.phone.value.replace(/\D/g,'').slice(-10); if (k.length < 10) return;
+    const c = S.customers().find(c => c.key.slice(-10) === k), last = c?.orders.at(-1); if (!c) return;
+    if (!f.name.value.trim()) f.name.value = c.name;
+    if (last && last.delivery !== 'pickup' && !f.address.value.trim()) { f.gov.value = last.gov; f.address.value = last.address; }
+    sum(); toast(`عميلة قديمة · ${c.orders.length} أوردر`);
+  });
   const read = () => [...f.querySelectorAll('.lrow')].map(r => ({ sku:r.querySelector('select').value, qty:+r.querySelector('input').value||0 })).filter(l => l.qty>0);
   const sum = () => {
     const pickup = f.delivery.value === 'pickup';
     f.querySelectorAll('.ship-only').forEach(el => el.hidden = pickup); f.address.required = !pickup;
     const st = read().reduce((s,l) => s + S.item(l.sku).price*l.qty, 0), fee = pickup ? 0 : S.shippingFee(st, f.gov.value);
+    const w = !pickup && st > 0 && st < S.data().settings.freeOver && !S.data().rates.find(r => r.gov === f.gov.value && r.fee != null);
+    $('#warn').hidden = !w; $('#warn').textContent = w ? 'المحافظة دي مالهاش سعر شحن، الشحن هيتحسب صفر.' : '';
     $('#sum').innerHTML = `${pickup ? 'من غير شحن' : st >= S.data().settings.freeOver ? 'شحن مجاني' : `شحن ${egp(fee)}`} · <b>${Number(st+fee).toLocaleString('en-US')} ج</b>`;
     f.querySelectorAll('.rm').forEach(b => b.style.visibility = f.querySelectorAll('.lrow').length > 1 ? 'visible' : 'hidden');
   };
@@ -499,6 +558,7 @@ function orderForm(source) {
   $('#addline').onclick = () => { $('#lines').insertAdjacentHTML('beforeend', lrow); sum(); };
   $('#cx').onclick = () => modal.close();
   f.onsubmit = e => { e.preventDefault(); const pickup = f.delivery.value === 'pickup';
+    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتعدّل ${edit.no}`); openDrawer(edit.no); } catch (err) { toast(err.message); } return; }
     const o = S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() });
     closeModal(); toast(`اتسجل ${o.no}`); };
 }
@@ -521,7 +581,7 @@ function adjustForm(sku) {
 
 function batchForm() {
   const opts = S.data().items.filter(i=>i.kind!=='bundle').map(i=>`<option value="${i.sku}">${i.name}</option>`).join('');
-  openModal(`<form id="bf"><div class="m-head"><h3>دفعة تصنيع جديدة</h3><p>الكمية بتدخل المخزون لما الدفعة توصل وتتعد.</p></div>
+  openModal(`<form id="bf"><div class="m-head"><h3>دفعة تصنيع جديدة</h3></div>
   <div class="m-body"><div class="grid2">
     <div><label class="f">الصنف</label><select name="sku">${opts}</select></div>
     <div><label class="f">الكمية</label><input name="qty" type="number" min="1" required class="num"></div>
@@ -569,7 +629,7 @@ function openCustomer(key) {
 
 function ticketForm(orderNo = '') {
   const orders = S.data().orders.filter(o => o.status !== 'cancelled');
-  openModal(`<form id="tf"><div class="m-head"><h3>طلب جديد</h3><p>مرتجع، استبدال، شكوى، أو استفسار مرتبط بأوردر.</p></div>
+  openModal(`<form id="tf"><div class="m-head"><h3>طلب جديد</h3></div>
   <div class="m-body">
     <label class="f">الأوردر</label><select name="orderNo" required>${orders.map(o => `<option value="${esc(o.no)}" ${o.no===orderNo?'selected':''}>${esc(o.no)} · ${esc(o.name)}</option>`).join('')}</select>
     <div class="grid2">
@@ -588,7 +648,7 @@ function ticketForm(orderNo = '') {
 
 let teamCache = null;
 function inviteForm() {
-  openModal(`<form id="if"><div class="m-head"><h3>دعوة شخص للفريق</h3><p>هيوصله إيميل فيه لينك، يفتحه ويختار الباسورد بتاعه.</p></div>
+  openModal(`<form id="if"><div class="m-head"><h3>دعوة شخص للفريق</h3></div>
   <div class="m-body"><div class="grid2">
     <div><label class="f">الاسم</label><input name="name" required></div>
     <div><label class="f">الإيميل</label><input name="email" type="email" required class="en"></div>
@@ -737,16 +797,39 @@ function renderBulk() {
   const b = $('#bulk'), list = S.data().orders.filter(o => picked.has(o.no));
   if (!list.length) { b.classList.remove('on'); return; }
   const common = list.map(o => S.nextFor(o)).reduce((a, n) => a.filter(s => n.includes(s)));
-  b.innerHTML = `<span class="n">${list.length} مختار</span>${common.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
+  const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && o.status === 'packing' && !o.tracking);
+  const awbOK = S.cloud && list.every(o => o.tracking);
+  const shown = S.cloud ? common.filter(s => s !== 'handed_to_bosta') : common;
+  b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
+    <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
   b.classList.add('on');
   b.querySelectorAll('[data-bulk]').forEach(x => x.onclick = () => {
     const to = x.dataset.bulk;
     if (to === 'clear') { picked.clear(); render(); return; }
+    if (to === 'pack') { printPacking(list); return; }
+    if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
     if (['cancelled','failed','returned'].includes(to) && !confirm(`${S.STATUS[to]} لـ ${list.length} أوردر؟`)) return;
     let n = 0; list.forEach(o => { try { S.setStatus(o.no, to, to==='returned'?{returnReason:'أخرى'}:{}); n++; } catch {} });
     picked.clear(); render(); toast(`${n} أوردر ← ${S.STATUS[to]}`);
   });
+}
+
+async function awbPdf(nos) {
+  const { pdf } = await S.bostaCall('awb', nos[0], { nos });
+  const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0));
+  window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
+}
+async function bulkBosta(list, mode) {
+  if (mode === 'bosta') {
+    const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + o.total, 0);
+    if (!confirm(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
+    const ok = [], bad = [];
+    for (const o of list) { toast(`${o.no}…`); try { await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }
+    picked.clear(); render(); toast(`${ok.length} شحنة اتعملت${bad.length ? ` · ${bad.length} فشلت` : ''}`);
+    if (bad.length) alert(bad.join('\n'));
+    if (ok.length) setTimeout(() => awbPdf(ok).catch(e => toast(e.message)), 1500);
+  } else { toast('بنجيب البوالص…'); awbPdf(list.map(o => o.no)).catch(e => toast(e.message)); }
 }
 
 // ---------- command palette ----------
@@ -796,7 +879,7 @@ cmdk.onclick = e => { if (e.target === cmdk) closeCmd(); };
 function showKeys() {
   const K = [['بحث وأوامر',['⌘','K']],['أوردر جديد',['N']],['بحث في الطلبات',['/']],['النهارده / الطلبات / الشحن / المخزون',['G','T · O · S · I']],
     ['تنقّل بين الصفوف',['J','K']],['فتح الأوردر',['↵']],['اختيار الصف',['X']],['تاب الطلبات',['1','…','8']],['الخطوة الجاية (في الأوردر)',['⌘','↵']],['قفل',['Esc']]];
-  openModal(`<div class="m-head"><h3>اختصارات الكيبورد</h3><p>اشتغل من غير ماوس.</p></div>
+  openModal(`<div class="m-head"><h3>اختصارات الكيبورد</h3></div>
     <div class="m-body"><div class="keys">${K.map(([t,ks]) => `<span>${t}</span><span>${ks.map(k=>`<kbd>${k}</kbd>`).join('')}</span>`).join('')}</div></div>
     <div class="m-foot"><button class="primary" id="cx">تمام</button></div>`);
   $('#cx').onclick = () => modal.close();
@@ -863,6 +946,8 @@ function bind() {
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
   $('#new-web') && ($('#new-web').onclick = () => orderForm('shopify'));
   $('#new-batch') && ($('#new-batch').onclick = batchForm);
+  view.querySelectorAll('.new-wa').forEach(b => b.onclick = () => orderForm('whatsapp'));
+  $('#pack-all') && ($('#pack-all').onclick = () => printPacking(S.data().orders.filter(x => ['confirmed','packing'].includes(x.status))));
   $('#export') && ($('#export').onclick = () => { const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([S.exportJSON()], {type:'application/json'})); a.download = 'velvina-ops-backup.json'; a.click(); });
   view.querySelectorAll('tr.cust').forEach(r => r.onclick = () => openCustomer(r.dataset.key));
@@ -909,7 +994,7 @@ function bind() {
 // ---------- boot: sign-in when running on Supabase ----------
 function gate(html) {
   document.querySelector('.app').style.display = 'none';
-  const g = document.createElement('div'); g.className = 'gate'; g.innerHTML = `<div class="gate-box"><div class="brand" style="justify-content:center;padding:0 0 26px"><img class="logo-img" src="logo.png" alt="Velvina" style="height:34px"></div>${html}</div>`;
+  const g = document.createElement('div'); g.className = 'gate'; g.innerHTML = `<div class="gate-box"><div class="brand" style="justify-content:center;padding:0 0 26px"><img class="logo-img" src="assets/logo.png" alt="Velvina" style="height:34px"></div>${html}</div>`;
   document.body.append(g); return g;
 }
 // Bosta zones (pickup: Cairo). cost = small parcel delivery incl. 14% VAT, from Bosta pricing plan on 2026-11-28
