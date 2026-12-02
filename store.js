@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=32';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=33';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -117,10 +117,11 @@ export async function createOrder({ source, delivery = 'bosta', name, phone, gov
     const sub = lines.reduce((t, l) => t + item(l.sku).price * l.qty, 0), f = delivery === 'pickup' ? 0 : shippingFee(sub, gov);
     const { data, error } = await sb.functions.invoke('shopify-create', { body: { source, delivery, name, phone, gov, address, payment, notes: notes || '',
       lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal: sub, fee: f, total: sub + f } });
-    if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
-    if (data?.error) throw new Error(data.error);
-    applyRecord({ collection: 'orders', id: data.order.no, data: data.order }); save();
-    return db.orders.find(o => o.no === data.order.no);
+    let m = data?.error || '';
+    if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
+    if (!m) { applyRecord({ collection: 'orders', id: data.order.no, data: data.order }); save(); return db.orders.find(o => o.no === data.order.no); }
+    if (!/write_orders|access denied/i.test(m)) throw new Error(m);
+    console.warn('Shopify order creation not allowed yet, using our own numbers:', m);   // until the Shopify app gets write_orders
   }
   const no = await nextNo(source);
   const subtotal = lines.reduce((s,l) => s + item(l.sku).price * l.qty, 0);
