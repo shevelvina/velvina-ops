@@ -1,4 +1,4 @@
-import * as S from './store.js?v=31';
+import * as S from './store.js?v=32';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
