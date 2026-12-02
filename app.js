@@ -1,4 +1,4 @@
-import * as S from './store.js?v=30';
+import * as S from './store.js?v=31';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -306,7 +306,14 @@ const views = {
         <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${t.id}">نسخ</button></div>
           <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
     }
-    return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1></div></div>
+    const wa = S.data().settings.wa || {}, replies = S.data().orders.filter(o => o.wa?.needsReply);
+    return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1></div><span class="grow"></span>
+        ${S.cloud ? `<label class="wa-sw ${wa.auto ? 'on' : ''}" ${isAdminUser() ? '' : 'title="الأدمن بس"'}><input type="checkbox" id="wa-auto" ${wa.auto ? 'checked' : ''} ${isAdminUser() ? '' : 'disabled'}><span></span>رسايل واتساب أوتوماتيك</label>` : ''}</div>
+      ${replies.length ? `<h2>ردود على واتساب محتاجة رد <span class="n">${replies.length}</span></h2>
+        <div class="card table"><table><thead><tr><th>العميلة</th><th>كتبت</th><th class="end"></th></tr></thead><tbody>${replies.map(o => `<tr>
+          <td><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.no)}</span></div></div></td>
+          <td>${esc(o.wa.lastReply)}<span class="sub-t">${ago(o.wa.lastReplyAt)}</span></td>
+          <td class="end"><a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(o.phone)}">${icon('wa')}رد</a> <button class="small ghost wa-done" data-no="${esc(o.no)}">اتردّ عليها</button></td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,n]) => `<button data-st="${k}" class="${k===supTab?'on':''}">${t} <span class="c">${n}</span></button>`).join('')}</div>
       ${body}`;
   },
@@ -967,6 +974,10 @@ function bind() {
   document.querySelectorAll('tr.click').forEach((r, i) => r.onclick = e => {
     if (e.target.closest('.sel')) return;
     kf = i; paintKf(); openDrawer(r.dataset.no); });
+  $('#wa-auto') && ($('#wa-auto').onchange = async e => { const on = e.target.checked;
+    if (on && !await ask('رسالة التأكيد هتتبعت لوحدها لكل أوردر جديد من دلوقتي، ورسالة الشحن لما Bosta تستلم. نشغّلها؟', { ok: 'شغّل' })) { e.target.checked = false; return; }
+    S.setWaAuto(on); render(); toast(on ? 'الرسايل الأوتوماتيك اشتغلت' : 'الرسايل الأوتوماتيك وقفت'); });
+  view.querySelectorAll('.wa-done').forEach(b => b.onclick = () => { const o = S.data().orders.find(x => x.no === b.dataset.no); S.updateOrder(o.no, { wa: { ...o.wa, needsReply: false } }); render(); });
   view.querySelectorAll('.pick').forEach(c => c.onchange = () => { c.checked ? picked.add(c.dataset.no) : picked.delete(c.dataset.no); render(); });
   view.querySelectorAll('.pick-all').forEach(c => c.onchange = () => {
     c.closest('table').querySelectorAll('.pick').forEach(p => c.checked ? picked.add(p.dataset.no) : picked.delete(p.dataset.no)); render(); });

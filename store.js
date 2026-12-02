@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=30';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=31';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -154,6 +154,9 @@ export function setStatusUndoable(no, to, extra = {}) {
     save();
   };
 }
+
+// WhatsApp automation switch (read by the wa-bridge function). "since" keeps old orders from being messaged.
+export function setWaAuto(on) { db.settings = { ...db.settings, wa: { ...(db.settings.wa || {}), auto: !!on, since: on ? new Date().toISOString() : db.settings.wa?.since } }; save(); }
 
 export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
 

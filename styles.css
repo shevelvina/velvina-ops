@@ -552,3 +552,10 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
   kbd,.top-actions kbd,.cmdk-foot{display:none!important}
   nav a{min-height:52px}
 }
+
+/* WhatsApp auto switch */
+.wa-sw{display:inline-flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;user-select:none}
+.wa-sw input{position:absolute;opacity:0;pointer-events:none}
+.wa-sw span{width:36px;height:20px;border-radius:99px;background:var(--line-2);position:relative;transition:background .2s}
+.wa-sw span::after{content:"";position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:transform .2s}
+.wa-sw.on span{background:#2D6A3B}.wa-sw.on span::after{transform:translateX(-16px)}
