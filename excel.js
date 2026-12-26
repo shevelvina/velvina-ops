@@ -1,12 +1,12 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=34';
+import * as S from './store.js?v=35';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
 const products = () => S.data().items.filter(i => i.kind !== 'packaging');
 const H = { no:'رقم الأوردر', at:'تاريخ الإنشاء', src:'المصدر', name:'الاسم', phone:'الموبايل', gov:'المحافظة', address:'العنوان',
   delivery:'التوصيل', payment:'الدفع', fee:'الشحن', total:'الإجمالي', paid:'اتحصّل', status:'الحالة', tracking:'رقم الشحنة', notes:'ملاحظات' };
-const PAY = { cod:'عند الاستلام', xpay:'xpay' };
+const PAY = { cod:'عند الاستلام', xpay:'مدفوع' };
 
 // Excel has no time zones: write the local wall-clock time as a serial number
 const serial = iso => { const d = new Date(iso); return (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) - Date.UTC(1899, 11, 30)) / 864e5; };
@@ -31,8 +31,20 @@ export async function exportOrders(list, file) {
   download(X, [head, ...rows], file, 1);
 }
 
+// Empty sheet with drop-down lists. SheetJS can't write those, so this one uses ExcelJS (sets window.ExcelJS).
 export async function template() {
-  download(await lib(), [[H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...products().map(p => p.name), H.notes]], 'velvina-orders-template.xlsx');
+  if (!window.ExcelJS) await import('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+  const wb = new window.ExcelJS.Workbook(), ws = wb.addWorksheet('الطلبات', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  const heads = [H.src, H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...products().map(p => p.name), H.notes];
+  ws.columns = heads.map(h => ({ header: h, width: h === H.address || h === H.notes ? 36 : h === H.name ? 22 : 17, style: h === H.phone ? { numFmt: '@' } : {} }));   // phone as text keeps its leading zero
+  ws.getRow(1).font = { bold: true };
+  const pick = { [H.src]: S.CHANNELS, [H.delivery]: S.DELIVERY, [H.payment]: PAY };
+  heads.forEach((h, i) => { if (!pick[h]) return; const c = ws.getColumn(i + 1).letter;
+    ws.dataValidations.add(`${c}2:${c}1000`, { type: 'list', allowBlank: true, formulae: [`"${Object.values(pick[h]).join(',')}"`],
+      showErrorMessage: true, errorStyle: 'stop', errorTitle: h, error: 'اختار من القايمة' }); });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = 'velvina-orders-template.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 // ---------- reading ----------
@@ -49,6 +61,8 @@ const IS_COD = ['', 'cod', 'عند الاستلام', 'الدفع عند الا�
 const IS_PAID = ['xpay', 'xpay (مدفوع)', 'مدفوع'].map(norm);
 const IS_SHIP = ['', 'bosta', 'شحن', 'توصيل', S.DELIVERY.bosta].map(norm);
 const IS_PICKUP = ['pickup', 'استلام', S.DELIVERY.pickup].map(norm);
+const CHANNEL_WORDS = { facebook:['facebook','فيس','فيس بوك'], instagram:['instagram','انستا','انستغرام'], whatsapp:['whatsapp','واتس'], tiktok:['tiktok','tik tok','تيكتوك'] };
+const channelOf = v => Object.keys(S.CHANNELS).find(k => [S.CHANNELS[k], ...CHANNEL_WORDS[k]].some(w => norm(w) === norm(v))) || '';
 const sig = (phone, lines) => S.normPhone(phone) + '|' + lines.map(l => `${l.sku}:${l.qty}`).sort().join(',');
 
 // → [{ row, order, errors:[], dup:'' }]
@@ -56,9 +70,9 @@ export async function readOrders(file) {
   const X = await lib(), wb = X.read(await file.arrayBuffer());
   const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', blankrows: true });
   const head = (aoa[0] || []).map(norm), col = h => head.indexOf(norm(h)), ps = products();
-  const missing = [H.name, H.phone].filter(h => col(h) < 0);
+  const missing = [H.src, H.name, H.phone].filter(h => col(h) < 0);
   if (!ps.some(p => col(p.name) >= 0)) missing.push('أعمدة المنتجات');
-  if (missing.length) throw new Error(`الشيت ناقصه: ${missing.join('، ')}. نزّل النموذج واملاه.`);
+  if (missing.length) throw new Error(`الشيت ناقصه: ${missing.join('، ')}. نزّل النموذج الجديد واملاه.`);
 
   const nos = new Set(S.data().orders.map(o => String(o.no)));
   const open = new Set(S.data().orders.filter(o => !['delivered', 'cancelled', 'returned'].includes(o.status)).map(o => sig(o.phone, o.lines)));
@@ -68,6 +82,8 @@ export async function readOrders(file) {
     const get = h => col(h) < 0 ? '' : String(r[col(h)] ?? '').trim(), errors = [], lines = [];
     const name = get(H.name), phone = phoneOf(get(H.phone)), pay = norm(get(H.payment)), del = norm(get(H.delivery));
     const pickup = IS_PICKUP.includes(del), gov = S.govs.find(g => bare(g) === bare(get(H.gov))) || '', address = get(H.address);
+    const via = channelOf(get(H.src));
+    if (!via) errors.push(!get(H.src) ? 'المصدر ناقص' : norm(get(H.src)) === norm(S.SOURCE.site) ? 'أوردرات السايت بتنزل لوحدها' : `المصدر "${get(H.src)}" مش معروف`);
     if (!name) errors.push('الاسم ناقص');
     if (!/^01[0125]\d{8}$/.test(phone)) errors.push('الموبايل مش مظبوط');
     if (!pickup && !IS_SHIP.includes(del)) errors.push(`التوصيل "${get(H.delivery)}" مش معروف`);
@@ -82,7 +98,7 @@ export async function readOrders(file) {
     const no = get(H.no), key = sig(phone, lines);
     const dup = no && nos.has(no) ? `${no} موجود` : open.has(key) ? 'فيه أوردر مفتوح زيه' : seen.has(key) ? 'متكرر في الشيت' : '';
     seen.add(key);
-    out.push({ row: i + 2, errors, dup, order: { source: 'whatsapp', via: 'excel', delivery: pickup ? 'pickup' : 'bosta', name, phone,
+    out.push({ row: i + 2, errors, dup, order: { source: 'whatsapp', via, delivery: pickup ? 'pickup' : 'bosta', name, phone,
       gov: pickup ? '' : gov, address: pickup ? '' : address, payment: IS_PAID.includes(pay) ? 'xpay' : 'cod', notes: get(H.notes), lines } });
   });
   return out;

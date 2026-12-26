@@ -1,5 +1,5 @@
-import * as S from './store.js?v=34';
-import * as XL from './excel.js?v=34';
+import * as S from './store.js?v=35';
+import * as XL from './excel.js?v=35';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -439,14 +439,14 @@ const views = {
     const done = del.length + ret.length, rev = del.reduce((s, o) => s + o.total, 0);
     const units = {}; del.forEach(o => o.lines.forEach(l => units[l.sku] = (units[l.sku] || 0) + l.qty));
     const govs = {}; os.forEach(o => { const g = o.delivery === 'pickup' ? 'استلام من عندنا' : o.gov; govs[g] = (govs[g] || 0) + 1; });
-    const src = { shopify: os.filter(o => o.source === 'shopify').length, whatsapp: os.filter(o => o.source === 'whatsapp').length };
+    const src = {}; os.forEach(o => { const n = S.sourceName(o); src[n] = (src[n] || 0) + 1; });
     const reasons = {}; ret.concat(os.filter(o => o.status === 'failed')).forEach(o => { const r = o.returnReason || 'غير محدد'; reasons[r] = (reasons[r] || 0) + 1; });
     const row = (k, v, total) => `<tr><td>${k}</td><td class="end"><span class="num">${v}</span>${total ? `<span class="sub-t">${Math.round(v / total * 100)}%</span>` : ''}</td></tr>`;
     const tbl = (title, obj, total) => `<div><h2>${title}</h2>${Object.keys(obj).length ? `<div class="card table"><table><tbody>${Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v, total)).join('')}</tbody></table></div>` : `<div class="card">${empty('مفيش بيانات')}</div>`}</div>`;
     return `
       <div class="head"><div><h1 class="ar">التقارير</h1></div><span class="grow"></span><input type="month" id="fm" value="${finMonth}" style="width:auto"></div>
       <div class="kpis">
-        ${kpi('أوردرات', os.length, `${src.shopify} موقع · ${src.whatsapp} واتساب`)}
+        ${kpi('أوردرات', os.length, Object.entries(src).map(([n, c]) => `${c} ${n}`).join(' · ') || '—')}
         ${kpi('اتسلم', del.length, os.length ? `${Math.round(del.length / os.length * 100)}% من الأوردرات` : '—', { dot:'var(--ok)' })}
         ${kpi('نسبة المرتجع', `<span class="num">${done ? Math.round(ret.length / done * 100) : 0}%</span>`, `${ret.length} راجع · ${canc.length} اتلغى`, { alert: done && ret.length / done > .15 })}
         ${kpi('متوسط الأوردر', `<span class="num">${del.length ? Math.round(rev / del.length).toLocaleString('en-US') : 0}</span>`, 'ج للأوردر المستلم')}
@@ -638,7 +638,7 @@ function orderForm(source, edit = null) {
 
 // Excel import: pick a file → review every row → create the good ones one by one
 function importForm() {
-  openModal(`<div class="m-head"><h3>استيراد طلبات من Excel</h3><p>للأوردرات اللي جاية من الرسايل. كل صف أوردر، وتحت كل منتج الكمية.</p></div>
+  openModal(`<div class="m-head"><h3>استيراد طلبات من Excel</h3><p>للأوردرات اللي جاية من الرسايل. كل صف أوردر: اختار المصدر والتوصيل والدفع من القايمة، وتحت كل منتج الكمية.</p></div>
     <div class="m-body"><input type="file" id="xf" accept=".xlsx,.xls,.csv" aria-label="ملف Excel"><p><button type="button" class="ghost small" id="xt">${icon('down')}نزّل النموذج الفاضي</button></p><div id="xp"></div></div>
     <div class="m-foot"><button class="primary" id="xgo" disabled>استيراد</button><button type="button" class="ghost" id="cx">إلغاء</button></div>`);
   const go = $('#xgo'), box = $('#xp'); let rows = [], busy = false;
@@ -652,7 +652,7 @@ function importForm() {
     box.innerHTML = rows.length ? `<p class="note">${rows.length} صف${bad ? ` · ${bad} فيهم غلط ومش هيتسجلوا` : ''}${dup ? ` · ${dup} ممكن يكونوا مكررين، علّم عليهم لو عايزهم` : ''}</p>
       ${S.data().settings.wa?.auto ? '<p class="note" style="color:var(--bad)">الرسايل الأوتوماتيك شغالة: ممكن تتبعت رسالة تأكيد لكل عميلة في الشيت.</p>' : ''}
       <div class="x-list">${rows.map((r, i) => `<label class="x-row"><input type="checkbox" class="cb xr" value="${i}" ${r.errors.length ? 'disabled' : r.dup ? '' : 'checked'}><span><b>${esc(r.order.name || '—')}</b> <span class="en">${esc(r.order.phone)}</span>
-        <span class="sub-t">صف ${r.row} · ${r.order.lines.map(l => `${esc(S.item(l.sku).name)} ×${l.qty}`).join(' · ') || 'من غير منتجات'} · ${r.order.delivery === 'pickup' ? 'استلام من عندنا' : esc(r.order.gov || '—')} · ${r.order.payment === 'xpay' ? 'xpay · مدفوع' : 'عند الاستلام'}</span>
+        <span class="sub-t">صف ${r.row} · ${S.CHANNELS[r.order.via] || '—'} · ${r.order.lines.map(l => `${esc(S.item(l.sku).name)} ×${l.qty}`).join(' · ') || 'من غير منتجات'} · ${r.order.delivery === 'pickup' ? 'استلام من عندنا' : esc(r.order.gov || '—')} · ${r.order.payment === 'xpay' ? 'xpay · مدفوع' : 'عند الاستلام'}</span>
         ${r.errors.length || r.dup ? `<span class="x-err">${esc([...r.errors, r.dup].filter(Boolean).join(' · '))}</span>` : ''}</span></label>`).join('')}</div>` : '<p class="note">الشيت فاضي.</p>';
     box.querySelectorAll('.xr').forEach(c => c.onchange = count); count();
   };

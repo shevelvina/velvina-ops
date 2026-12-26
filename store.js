@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=34';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=35';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -76,9 +76,10 @@ export const NEXT = {
 const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup'], ready_pickup:['delivered','cancelled'], delivered:['returned'] };
 export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status];
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
-// where the order came from. Excel imports are message orders (source whatsapp) marked with via:'excel'
-export const SOURCE = { site:'الموقع', whatsapp:'واتساب', excel:'إكسيل · رسايل' };
-export const sourceOf = o => o.via === 'excel' ? 'excel' : o.source === 'whatsapp' ? 'whatsapp' : 'site';
+// where the order came from. Excel imports keep source 'whatsapp' (message order) and carry the real channel in `via`
+export const CHANNELS = { facebook:'فيسبوك', instagram:'انستجرام', whatsapp:'واتساب', tiktok:'تيك توك' };
+export const SOURCE = { site:'سايت', ...CHANNELS, excel:'إكسيل · رسايل' };   // excel: imports made before the sheet had a source column
+export const sourceOf = o => SOURCE[o.via] ? o.via : o.source === 'whatsapp' ? 'whatsapp' : 'site';
 export const sourceName = o => SOURCE[sourceOf(o)];
 export const RETURN_REASONS = ['رفض الاستلام','مش بيرد','عنوان غلط','العميلة لغت','منتج تالف','أخرى'];
 export const govs = GOVS;
