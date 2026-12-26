@@ -1,0 +1,89 @@
+// Orders ⇄ Excel. One row per order, one quantity column per product.
+// The exported sheet, the empty template and the import all use the same headers.
+import * as S from './store.js?v=34';
+
+const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
+const products = () => S.data().items.filter(i => i.kind !== 'packaging');
+const H = { no:'رقم الأوردر', at:'تاريخ الإنشاء', src:'المصدر', name:'الاسم', phone:'الموبايل', gov:'المحافظة', address:'العنوان',
+  delivery:'التوصيل', payment:'الدفع', fee:'الشحن', total:'الإجمالي', paid:'اتحصّل', status:'الحالة', tracking:'رقم الشحنة', notes:'ملاحظات' };
+const PAY = { cod:'عند الاستلام', xpay:'xpay' };
+
+// Excel has no time zones: write the local wall-clock time as a serial number
+const serial = iso => { const d = new Date(iso); return (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) - Date.UTC(1899, 11, 30)) / 864e5; };
+
+function download(X, aoa, file, dateCol = -1) {
+  const ws = X.utils.aoa_to_sheet(aoa);
+  if (dateCol >= 0) for (let r = 1; r < aoa.length; r++) { const c = ws[X.utils.encode_cell({ r, c: dateCol })]; if (c) c.z = 'yyyy-mm-dd hh:mm'; }
+  ws['!cols'] = aoa[0].map(h => ({ wch: h === H.address || h === H.notes ? 36 : h === H.name ? 22 : h === H.at ? 17 : 14 }));
+  if (aoa.length > 1) ws['!autofilter'] = { ref: ws['!ref'] };
+  const wb = X.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  X.utils.book_append_sheet(wb, ws, 'الطلبات');
+  X.writeFile(wb, file);
+}
+
+export async function exportOrders(list, file) {
+  const X = await lib(), ps = products();
+  const head = [H.no, H.at, H.src, H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...ps.map(p => p.name), H.fee, H.total, H.paid, H.status, H.tracking, H.notes];
+  const rows = list.map(o => [o.no, serial(o.createdAt), S.sourceName(o), o.name, String(o.phone || ''), o.delivery === 'pickup' ? '' : o.gov, o.delivery === 'pickup' ? '' : o.address,
+    S.DELIVERY[o.delivery || 'bosta'], PAY[o.payment] || o.payment, ...ps.map(p => o.lines.filter(l => l.sku === p.sku).reduce((t, l) => t + l.qty, 0) || null),
+    o.fee, o.total, o.paid ? 'أيوه' : 'لأ', S.STATUS[o.status], o.tracking || '', o.notes || '']);
+  download(X, [head, ...rows], file, 1);
+}
+
+export async function template() {
+  download(await lib(), [[H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...products().map(p => p.name), H.notes]], 'velvina-orders-template.xlsx');
+}
+
+// ---------- reading ----------
+const latin = s => String(s ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const norm = s => latin(s).trim().toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+const bare = s => norm(s).replace(/^ال/, '');             // "اسكندرية" = "الإسكندرية"
+function phoneOf(v) {
+  let p = latin(v).replace(/\D/g, '').replace(/^00/, '');
+  if (p.length === 12 && p.startsWith('20')) p = p.slice(2);
+  if (p.length === 10 && p.startsWith('1')) p = '0' + p;        // Excel drops the leading zero
+  return p;
+}
+const IS_COD = ['', 'cod', 'عند الاستلام', 'الدفع عند الاستلام', 'كاش', 'cash'].map(norm);
+const IS_PAID = ['xpay', 'xpay (مدفوع)', 'مدفوع'].map(norm);
+const IS_SHIP = ['', 'bosta', 'شحن', 'توصيل', S.DELIVERY.bosta].map(norm);
+const IS_PICKUP = ['pickup', 'استلام', S.DELIVERY.pickup].map(norm);
+const sig = (phone, lines) => S.normPhone(phone) + '|' + lines.map(l => `${l.sku}:${l.qty}`).sort().join(',');
+
+// → [{ row, order, errors:[], dup:'' }]
+export async function readOrders(file) {
+  const X = await lib(), wb = X.read(await file.arrayBuffer());
+  const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', blankrows: true });
+  const head = (aoa[0] || []).map(norm), col = h => head.indexOf(norm(h)), ps = products();
+  const missing = [H.name, H.phone].filter(h => col(h) < 0);
+  if (!ps.some(p => col(p.name) >= 0)) missing.push('أعمدة المنتجات');
+  if (missing.length) throw new Error(`الشيت ناقصه: ${missing.join('، ')}. نزّل النموذج واملاه.`);
+
+  const nos = new Set(S.data().orders.map(o => String(o.no)));
+  const open = new Set(S.data().orders.filter(o => !['delivered', 'cancelled', 'returned'].includes(o.status)).map(o => sig(o.phone, o.lines)));
+  const seen = new Set(), out = [];
+  aoa.slice(1).forEach((r, i) => {
+    if (r.every(c => String(c).trim() === '')) return;
+    const get = h => col(h) < 0 ? '' : String(r[col(h)] ?? '').trim(), errors = [], lines = [];
+    const name = get(H.name), phone = phoneOf(get(H.phone)), pay = norm(get(H.payment)), del = norm(get(H.delivery));
+    const pickup = IS_PICKUP.includes(del), gov = S.govs.find(g => bare(g) === bare(get(H.gov))) || '', address = get(H.address);
+    if (!name) errors.push('الاسم ناقص');
+    if (!/^01[0125]\d{8}$/.test(phone)) errors.push('الموبايل مش مظبوط');
+    if (!pickup && !IS_SHIP.includes(del)) errors.push(`التوصيل "${get(H.delivery)}" مش معروف`);
+    if (!pickup && !gov) errors.push(get(H.gov) ? `المحافظة "${get(H.gov)}" مش معروفة` : 'المحافظة ناقصة');
+    if (!pickup && !address) errors.push('العنوان ناقص');
+    if (!IS_COD.includes(pay) && !IS_PAID.includes(pay)) errors.push(`الدفع "${get(H.payment)}" مش معروف`);
+    for (const p of ps) {
+      const raw = latin(get(p.name)); if (raw === '' || raw === '0') continue;
+      if (/^\d+$/.test(raw)) lines.push({ sku: p.sku, qty: +raw }); else errors.push(`كمية ${p.name} مش رقم صحيح`);
+    }
+    if (!lines.length && !errors.some(e => e.startsWith('كمية'))) errors.push('مفيش منتجات');
+    const no = get(H.no), key = sig(phone, lines);
+    const dup = no && nos.has(no) ? `${no} موجود` : open.has(key) ? 'فيه أوردر مفتوح زيه' : seen.has(key) ? 'متكرر في الشيت' : '';
+    seen.add(key);
+    out.push({ row: i + 2, errors, dup, order: { source: 'whatsapp', via: 'excel', delivery: pickup ? 'pickup' : 'bosta', name, phone,
+      gov: pickup ? '' : gov, address: pickup ? '' : address, payment: IS_PAID.includes(pay) ? 'xpay' : 'cod', notes: get(H.notes), lines } });
+  });
+  return out;
+}

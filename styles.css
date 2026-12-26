@@ -397,7 +397,7 @@ main{max-width:1480px;margin-inline:auto}
 /* tablet: drop the least useful columns */
 @media (min-width:861px) and (max-width:1100px){
   .kpis{grid-template-columns:repeat(2,1fr)}
-  table:has(th.sel) th:nth-child(4),table:has(th.sel) td:nth-child(4){display:none}
+  table:has(th.sel) th.c-prod,table:has(th.sel) td.c-prod{display:none}
   .search{width:200px}
 }
 
@@ -419,15 +419,15 @@ main{max-width:1480px;margin-inline:auto}
   /* order card: who | total / products / delivery | status */
   table:has(th.sel) tr{grid-template-columns:1fr auto;grid-template-areas:"who total" "prod prod" "del st" "no no"}
   table:has(th.sel) td:nth-child(1){display:none}
-  table:has(th.sel) td:nth-child(2){grid-area:no;font-size:11px;color:var(--text-3)}
-  table:has(th.sel) td:nth-child(2) .main-t{font-weight:400}
-  table:has(th.sel) td:nth-child(2) .sub-t{display:inline;margin-inline-start:6px}
-  table:has(th.sel) td:nth-child(3){grid-area:who}
-  table:has(th.sel) td:nth-child(4){grid-area:prod;font-size:12px;color:var(--text-2)}
-  table:has(th.sel) td:nth-child(5){grid-area:del;font-size:12px}
-  table:has(th.sel) td:nth-child(5) .sub-t{display:inline;margin-inline-start:6px}
-  table:has(th.sel) td:nth-child(6){grid-area:st;justify-self:end}
-  table:has(th.sel) td:nth-child(7){grid-area:total;font-weight:500;font-size:14px}
+  table:has(th.sel) td.c-no{grid-area:no;font-size:11px;color:var(--text-3)}
+  table:has(th.sel) td.c-no .main-t{font-weight:400}
+  table:has(th.sel) td.c-no .sub-t{display:inline;margin-inline-start:6px}
+  table:has(th.sel) td.c-who{grid-area:who}
+  table:has(th.sel) td.c-prod{grid-area:prod;font-size:12px;color:var(--text-2)}
+  table:has(th.sel) td.c-del{grid-area:del;font-size:12px}
+  table:has(th.sel) td.c-del .sub-t{display:inline;margin-inline-start:6px}
+  table:has(th.sel) td.c-st{grid-area:st;justify-self:end}
+  table:has(th.sel) td.c-tot{grid-area:total;font-weight:500;font-size:14px}
   /* stock card: name | edit / meter | status */
   table:has(.meter) tr{grid-template-columns:1fr auto;grid-template-areas:"name edit" "meter st"}
   table:has(.meter) td:nth-child(1){grid-area:name}
@@ -559,3 +559,17 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .wa-sw span{width:36px;height:20px;border-radius:99px;background:var(--line-2);position:relative;transition:background .2s}
 .wa-sw span::after{content:"";position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:transform .2s}
 .wa-sw.on span{background:#2D6A3B}.wa-sw.on span::after{transform:translateX(-16px)}
+
+/* orders page: date + source columns, Excel + print */
+.o-acts{display:flex;flex-wrap:wrap;gap:8px}
+.c-date,.c-src{white-space:nowrap}
+.x-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+.x-row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer}
+.x-row + .x-row{border-top:1px solid var(--line)}
+.x-err{display:block;font-size:12px;color:var(--bad)}
+@media (max-width:860px){
+  table.full:has(th.sel) tr{grid-template-areas:"who total" "prod prod" "del st" "date src" "no no"}
+  table.full td.c-date{grid-area:date;font-size:12px}
+  table.full td.c-date .sub-t{display:inline;margin-inline-start:6px}
+  table.full td.c-src{grid-area:src;justify-self:end}
+}

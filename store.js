@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=33';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=34';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -76,6 +76,10 @@ export const NEXT = {
 const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup'], ready_pickup:['delivered','cancelled'], delivered:['returned'] };
 export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status];
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
+// where the order came from. Excel imports are message orders (source whatsapp) marked with via:'excel'
+export const SOURCE = { site:'الموقع', whatsapp:'واتساب', excel:'إكسيل · رسايل' };
+export const sourceOf = o => o.via === 'excel' ? 'excel' : o.source === 'whatsapp' ? 'whatsapp' : 'site';
+export const sourceName = o => SOURCE[sourceOf(o)];
 export const RETURN_REASONS = ['رفض الاستلام','مش بيرد','عنوان غلط','العميلة لغت','منتج تالف','أخرى'];
 export const govs = GOVS;
 
@@ -112,14 +116,14 @@ async function nextNo(source) {
   const { data, error } = await sb.rpc('next_order_no', { kind: source === 'whatsapp' ? 'whatsapp' : 'manual' });
   if (error) throw new Error('مقدرناش ناخد رقم أوردر، جرّب تاني'); return data;
 }
-export async function createOrder({ source, delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
+export async function createOrder({ source, via = '', delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
   if (cloud) {   // every order gets its number from Shopify, so the whole system shares one series (#1001…)
     const sub = lines.reduce((t, l) => t + item(l.sku).price * l.qty, 0), f = delivery === 'pickup' ? 0 : shippingFee(sub, gov);
-    const { data, error } = await sb.functions.invoke('shopify-create', { body: { source, delivery, name, phone, gov, address, payment, notes: notes || '',
+    const { data, error } = await sb.functions.invoke('shopify-create', { body: { source, via, delivery, name, phone, gov, address, payment, notes: notes || '',
       lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal: sub, fee: f, total: sub + f } });
     let m = data?.error || '';
     if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
-    if (!m) { applyRecord({ collection: 'orders', id: data.order.no, data: data.order }); save(); return db.orders.find(o => o.no === data.order.no); }
+    if (!m) { applyRecord({ collection: 'orders', id: data.order.no, data: data.order }); const o = db.orders.find(o => o.no === data.order.no); if (via) o.via = via; save(); return o; }
     if (!/write_orders|access denied/i.test(m)) throw new Error(m);
     console.warn('Shopify order creation not allowed yet, using our own numbers:', m);   // until the Shopify app gets write_orders
   }
@@ -128,7 +132,7 @@ export async function createOrder({ source, delivery = 'bosta', name, phone, gov
   const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
   if (delivery === 'pickup') { gov = gov || '—'; address = address || 'استلام من عندنا'; }
   const o = {
-    no, source, delivery, name, phone, gov, address, payment, notes: notes||'',
+    no, source, ...(via && { via }), delivery, name, phone, gov, address, payment, notes: notes||'',
     lines: lines.map(l => ({ ...l, price: item(l.sku).price })),
     subtotal, fee, total: subtotal + fee, status:'new', paid: payment === 'xpay',
     tracking:'', returnReason:'', assignee:'',
