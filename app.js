@@ -1,5 +1,5 @@
-import * as S from './store.js?v=40';
-import * as XL from './excel.js?v=40';
+import * as S from './store.js?v=41';
+import * as XL from './excel.js?v=41';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -521,14 +521,16 @@ function openDrawer(no) {
   const short = ['new','confirmed'].includes(o.status) ? S.shortages(no) : [];
   const primary = next.find(s => !['cancelled','failed','returned','editing'].includes(s));
   const secondary = next.filter(s => s !== primary);
+  const ship = ['handed_to_bosta','in_transit','failed','delivered'].includes(o.status) ? S.shopShip(no) : null;
   dbody.innerHTML = `
     <div class="d-head">
       <div class="row"><h3 class="en">${esc(o.no)}</h3>${pill(o.status)}<button class="ghost small x" id="dx" aria-label="قفل">${icon('x')}</button></div>
-      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span><span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span></div>
+      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span><span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span>${ship && !ship.e ? `<span class="tagx">${ship.sig.endsWith('|paid') ? 'متسلم ومدفوع' : 'متشحن'} على Shopify</span>` : ''}</div>
     </div>
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
       ${short.length ? `<div class="card d-card note" style="color:var(--bad)">ناقص في المخزون: <span class="en">${short.map(x => `${esc(x.name)} ${x.have}/${x.need}`).join(' · ')}</span></div>` : ''}
+      ${ship?.e ? `<div class="card d-card note" style="color:var(--bad)"><p style="margin:0 0 10px">الشحن لسه ما اتسجلش على Shopify: ${esc(ship.e)}</p><button class="small" id="d-ship">جرّب تاني</button></div>` : ''}
       ${o.shopOpen ? `<div class="card d-card note" style="color:var(--bad)"><p style="margin:0 0 10px">المرتجع اتسجل هنا، بس الأوردر لسه مفتوح على Shopify: ${esc(o.shopOpen)}</p><button class="small" id="d-shop">جرّب تقفله تاني</button></div>` : ''}
       ${o.shopCancelled && isOpen(o) ? '<div class="card d-card note" style="color:var(--bad)">الأوردر اتلغى من Shopify والشحنة لسه عند Bosta. كلّم Bosta ترجّعها.</div>' : ''}
       ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>اتأكد</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
@@ -573,6 +575,9 @@ function openDrawer(no) {
     catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
+  $('#d-ship') && ($('#d-ship').onclick = async e => { e.target.disabled = true;
+    try { const warn = await S.shipNow(no); warn ? fail(warn) : toast(`${no} اتسجل على Shopify`); } catch (err) { fail(err.message); }
+    setTimeout(() => { if (curNo === no) openDrawer(no); }, 800); });
   $('#d-shop') && ($('#d-shop').onclick = () => doReturn(no, o.returnReason));
   $('#d-drop') && ($('#d-drop').onclick = async () => { if (!await ask(`ترجّع ${no} زي ما كان قبل التعديل؟`)) return; S.dropEdit(no); render(); openDrawer(no); toast('اترجع زي ما كان'); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
@@ -593,6 +598,11 @@ function openDrawer(no) {
       return;
     }
     if (to === 'returned') return doReturn(no, $('#rsn').value);
+    if (to === 'delivered' && S.cloud) {   // Shopify can't un-pay an order, so ask first and offer no undo
+      if (!await ask(`${no} اتسلم${o.payment === 'cod' && !o.paid ? ` والـ ${o.total} ج اتحصّلوا` : ''}؟ هيتسجل على Shopify ومفيش تراجع.`)) return;
+      try { S.setStatus(no, to); flashNo = no; render(); flashNo = null; openDrawer(no); toast(`${no} ← ${S.STATUS[to]}`); } catch (err) { fail(err.message); }
+      return;
+    }
     try { doStatus(no, to); }
     catch (err) { fail(err.message); }
   });
@@ -959,7 +969,7 @@ function renderBulk() {
     if (to === 'clear') { picked.clear(); render(); return; }
     if (to === 'pack') { printPacking(list); return; }
     if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
-    if (['cancelled','failed','returned'].includes(to) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟`, { danger: true })) return;
+    if ((['cancelled','failed','returned'].includes(to) || (to === 'delivered' && S.cloud)) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟${to === 'delivered' ? ' هيتسجلوا متسلمين ومدفوعين على Shopify، ومفيش تراجع.' : ''}`, { danger: to !== 'delivered' })) return;
     if (['cancelled', 'returned'].includes(to) && S.cloud) {
       const bad = [], warns = []; let k = 0; b.querySelectorAll('button').forEach(x => x.disabled = true);
       for (const o of list) { toast(`${++k} من ${list.length}…`); try { mine(o.no); const w = await (to === 'returned' ? S.returnOrder : S.cancelOrder)(o.no, 'أخرى'); if (w) warns.push(`${o.no}: ${w}`); } catch (err) { bad.push(`${o.no}: ${err.message}`); } }
@@ -1236,6 +1246,7 @@ function boot() {
     loadTeam();
     S.onRemote(ev => {
       if (ev.error) return fail(ev.error);
+      if (ev.collection === 'shop_ship') { if (curNo === ev.id && !modal.open && !document.activeElement?.closest('#drawer')) openDrawer(curNo); return; }
       if (ev.collection === 'orders' && Date.now() - (own.get(ev.id) || 0) < 15000) { if (!modal.open && !drawer.classList.contains('on')) render(); return; }
       if (ev.collection === 'orders' && curNo && ev.id === curNo && !modal.open) {
         if (document.activeElement?.closest('#drawer') && document.activeElement.matches('input,select,textarea')) { fail('الأوردر ده اتعدّل من حد تاني دلوقتي'); return; }

@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=40';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=41';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -168,6 +168,12 @@ export function setStatus(no, to, extra = {}) {
 export const cancelOrder = async (no, reason) => cloud ? close('cancel', no, reason) : (setStatus(no, 'cancelled', { cancelReason: reason }), '');
 // back from the courier or the customer: shelf here, then the Shopify order is closed. Calling it again retries only Shopify
 export const returnOrder = async (no, reason) => cloud ? close('return', no, reason) : (setStatus(no, 'returned', { returnReason: reason }), '');
+export const shopShip = no => db.shop_ship?.[no];
+export async function shipNow(no) {
+  const { data, error } = await sb.functions.invoke('shopify-create', { body: { action: 'ship', no } });
+  if (error || data?.error) throw new Error(data?.error || 'ما وصلناش لـ Shopify، جرّب تاني');
+  return data.warn || '';
+}
 async function close(action, no, reason) {
   const { data, error } = await sb.functions.invoke('shopify-create', { body: { action, no, reason } });
   let m = data?.error || '';
@@ -378,7 +384,7 @@ export function advanceTicket(id, to, note = '') {
 // ================= cloud sync (Supabase) =================
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id', fin_expenses:'id', fin_settlements:'id' };
-const MAP = ['custNotes', 'followed'];
+const MAP = ['custNotes', 'followed', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
 const ONE = ['settings', 'seq', 'components', 'fin_costs'];
 const SKU_ORDER = seed().items.map(i => i.sku);
 const rank = i => { const n = SKU_ORDER.indexOf(i.sku); return n >= 0 ? n : i.kind === 'product' ? 2.5 : 99; };   // new products sit after the first three
