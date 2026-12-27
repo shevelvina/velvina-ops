@@ -1,5 +1,5 @@
-import * as S from './store.js?v=38';
-import * as XL from './excel.js?v=38';
+import * as S from './store.js?v=39';
+import * as XL from './excel.js?v=39';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -489,11 +489,15 @@ function doStatus(no, to, extra = {}) {
   toast(`${no} ← ${S.STATUS[to]}`, { action: ['تراجع', () => { undo(); render(); if (drawer.classList.contains('on') && curNo === no) openDrawer(no); toast('اترجع زي ما كان'); }] });
 }
 function cancelForm(no) {
-  openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3></div>
+  openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3>${S.cloud ? '<p>هيتلغي هنا وعلى Shopify، والقطع هترجع للمخزون. الإلغاء على Shopify نهائي.</p>' : ''}</div>
     <div class="m-body"><label class="f">السبب</label><select name="r">${CANCEL.map(r => `<option>${r}</option>`).join('')}</select></div>
     <div class="m-foot"><button class="primary danger">إلغاء الأوردر</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
   $('#cx').onclick = () => modal.close();
-  $('#cf').onsubmit = e => { e.preventDefault(); const r = e.target.r.value; modal.close(); try { doStatus(no, 'cancelled', { cancelReason: r }); } catch (err) { fail(err.message); } };
+  $('#cf').onsubmit = e => { e.preventDefault(); const r = e.target.r.value;
+    if (!S.cloud) { modal.close(); try { doStatus(no, 'cancelled', { cancelReason: r }); } catch (err) { fail(err.message); } return; }
+    const bs = e.target.querySelectorAll('button'); bs.forEach(b => b.disabled = true); bs[0].textContent = 'بيتلغي…';
+    S.cancelOrder(no, r).then(warn => { modal.close(); render(); if (curNo === no) openDrawer(no); toast(`${no} اتلغى هنا وعلى Shopify${warn ? ` · ${warn}` : ''}`); })
+      .catch(err => { modal.close(); render(); fail(err.message); }); };
 }
 function openDrawer(no) {
   curNo = no;
@@ -515,6 +519,7 @@ function openDrawer(no) {
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
       ${short.length ? `<div class="card d-card note" style="color:var(--bad)">ناقص في المخزون: <span class="en">${short.map(x => `${esc(x.name)} ${x.have}/${x.need}`).join(' · ')}</span></div>` : ''}
+      ${o.shopCancelled && isOpen(o) ? '<div class="card d-card note" style="color:var(--bad)">الأوردر اتلغى من Shopify والشحنة لسه عند Bosta. كلّم Bosta ترجّعها.</div>' : ''}
       ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>اتأكد</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
         <div class="who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
@@ -942,6 +947,11 @@ function renderBulk() {
     if (to === 'pack') { printPacking(list); return; }
     if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
     if (['cancelled','failed','returned'].includes(to) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟`, { danger: true })) return;
+    if (to === 'cancelled' && S.cloud) {
+      const bad = [], warns = []; let k = 0; b.querySelectorAll('button').forEach(x => x.disabled = true);
+      for (const o of list) { toast(`بنلغي ${++k} من ${list.length}…`); try { const w = await S.cancelOrder(o.no, 'أخرى'); if (w) warns.push(`${o.no}: ${w}`); } catch (err) { bad.push(`${o.no}: ${err.message}`); } }
+      picked.clear(); render(); const msg = [`${list.length - bad.length} اتلغوا`, ...bad, ...warns].join(' · '); bad.length || warns.length ? fail(msg) : toast(msg); return;
+    }
     let n = 0; list.forEach(o => { try { S.setStatus(o.no, to, to==='returned'?{returnReason:'أخرى'}:{}); n++; } catch {} });
     picked.clear(); render(); toast(`${n} أوردر ← ${S.STATUS[to]}`);
   });

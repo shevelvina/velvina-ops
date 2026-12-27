@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=38';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=39';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -68,13 +68,13 @@ export const STATUS = {
   in_transit:'في الطريق', ready_pickup:'جاهز للاستلام', delivered:'اتسلم', cancelled:'اتلغى', failed:'فشل التوصيل', returned:'راجع',
 };
 export const NEXT = {
-  new:['confirmed','editing','cancelled'], confirmed:['packing','editing','cancelled'], editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing'],
+  new:['confirmed','editing','cancelled'], confirmed:['packing','editing','cancelled'], editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing','cancelled'],
   handed_to_bosta:['in_transit','failed'], in_transit:['delivered','failed'],
   failed:['returned','in_transit'], delivered:['returned'], cancelled:[], returned:[],
 };
 // pickup orders skip Bosta: packing → ready → handed over in person
-const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup','editing'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
-export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => s !== 'editing' || !o.tracking);
+const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup','editing','cancelled'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => !['editing', 'cancelled'].includes(s) || !o.tracking);
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
 // where the order came from. Excel imports keep source 'whatsapp' (message order) and carry the real channel in `via`
 export const CHANNELS = { facebook:'فيسبوك', instagram:'انستجرام', whatsapp:'واتساب', tiktok:'تيك توك' };
@@ -150,8 +150,8 @@ export function setStatus(no, to, extra = {}) {
   const o = db.orders.find(o => o.no === no);
   if (!nextFor(o).includes(to) || to === 'editing' || (o.status === 'editing' && to !== 'cancelled')) throw new Error('انتقال غير مسموح');   // edits go through startEdit / finishEdit
   if (o.status === 'editing') { Object.assign(o, o.editFrom); delete o.editFrom; }
-  // packed pickup order that never got collected: everything goes back on the shelf
-  if (to === 'cancelled' && o.status === 'ready_pickup')
+  // packed but never left: everything goes back on the shelf
+  if (to === 'cancelled' && ['packing', 'ready_pickup'].includes(o.status))
     for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);
   // stock leaves when packing starts; comes back only when the parcel is physically back
   if (to === 'packing') for (const [s,q] of Object.entries(consumption(o.lines))) move(s, -q, 'order', no);
@@ -163,6 +163,15 @@ export function setStatus(no, to, extra = {}) {
   o.status = to; save();
 }
 
+// cancel in Shopify and here together; if Shopify refuses, nothing changes
+export async function cancelOrder(no, reason) {
+  if (!cloud) { setStatus(no, 'cancelled', { cancelReason: reason }); return ''; }
+  const { data, error } = await sb.functions.invoke('shopify-create', { body: { action: 'cancel', no, reason } });
+  let m = data?.error || '';
+  if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
+  if (m) throw new Error(m);
+  applyRecord({ collection: 'orders', id: no, data: data.order }); return data.warn || '';
+}
 // change status and get back a function that puts everything (order + stock) back as it was
 export function setStatusUndoable(no, to, extra = {}) {
   const o = db.orders.find(x => x.no === no), before = JSON.parse(JSON.stringify(o)), m0 = db.moves.length;
