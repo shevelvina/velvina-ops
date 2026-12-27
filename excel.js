@@ -1,6 +1,6 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=35';
+import * as S from './store.js?v=36';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
 const products = () => S.data().items.filter(i => i.kind !== 'packaging');
@@ -73,6 +73,9 @@ export async function readOrders(file) {
   const missing = [H.src, H.name, H.phone].filter(h => col(h) < 0);
   if (!ps.some(p => col(p.name) >= 0)) missing.push('أعمدة المنتجات');
   if (missing.length) throw new Error(`الشيت ناقصه: ${missing.join('، ')}. نزّل النموذج الجديد واملاه.`);
+
+  const known = [...Object.values(H), ...ps.map(p => p.name)].map(norm), odd = (aoa[0] || []).filter(h => norm(h) && !known.includes(norm(h)));
+  if (odd.length) throw new Error(`أعمدة مش معروفة: ${odd.join('، ')}. لو اسم منتج اتغيّر، نزّل النموذج الجديد.`);   // never drop a renamed product silently
 
   const nos = new Set(S.data().orders.map(o => String(o.no)));
   const open = new Set(S.data().orders.filter(o => !['delivered', 'cancelled', 'returned'].includes(o.status)).map(o => sig(o.phone, o.lines)));

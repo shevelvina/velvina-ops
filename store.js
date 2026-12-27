@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=35';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=36';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -208,6 +208,15 @@ export function editOrder(no, { delivery, name, phone, gov, address, payment, li
   save();
 }
 
+// name, price and stock are kept in step with Shopify, both ways, by the shopify-stock function
+export function editItem(sku, { name, price }) {
+  name = String(name).trim().replace(/\s+/g, ' '); price = Number(price);
+  if (!name) throw new Error('اكتب اسم المنتج');
+  if (!(price > 0)) throw new Error('السعر لازم يكون أكبر من صفر');
+  if (db.items.some(i => i.sku !== sku && i.name.toLowerCase() === name.toLowerCase())) throw new Error('فيه صنف تاني بنفس الاسم');
+  const i = item(sku); if (i.name === name && i.price === price) return false;
+  Object.assign(i, { name, price }); save(); return true;
+}
 export function adjustStock(sku, delta, reason) { move(sku, delta, reason, 'يدوي'); save(); }
 
 export function addBatch({ sku, qty, supplier, expected, cost }) {
@@ -393,7 +402,7 @@ async function pull() {
 
 function live() {
   sb.channel('records').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => {
-    const r = p.new; if (!r || !r.collection) return;
+    const r = p.new; if (!r || !(r.collection in ARR || MAP.includes(r.collection) || ONE.includes(r.collection))) return;   // e.g. shopify_sync is server-only
     if (snap.get(`${r.collection}|${r.id}`) === JSON.stringify(r.data)) return;   // our own echo
     applyRecord(r); listeners.forEach(cb => cb({ by: r.updated_by, collection: r.collection, id: r.id }));
   }).subscribe();

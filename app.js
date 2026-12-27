@@ -1,5 +1,5 @@
-import * as S from './store.js?v=35';
-import * as XL from './excel.js?v=35';
+import * as S from './store.js?v=36';
+import * as XL from './excel.js?v=36';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -245,7 +245,7 @@ const views = {
     const d = S.data();
     const prods = d.items.filter(i => i.kind === 'product'), pk = d.items.filter(i => i.kind === 'packaging' && !HIDDEN_SKU.includes(i.sku));
     const total = prods.reduce((s,i) => s + i.stock, 0);
-    const MOVE = {order:'أوردر',return:'مرتجع',batch:'دفعة',count:'جرد',damage:'تالف',manual:'يدوي'};
+    const MOVE = {order:'أوردر',return:'مرتجع',batch:'دفعة',count:'جرد',damage:'تالف',manual:'يدوي',shopify:'تعديل من Shopify'};
     const steps = ['ordered','producing','arrived','counted'];
     return `
       <div class="head"><div><h1 class="ar">المخزون</h1></div>
@@ -578,7 +578,7 @@ const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
 const closeModal = () => { modal.close(); render(); };
 
 function orderForm(source, edit = null) {
-  const opts = S.data().items.filter(i => i.kind !== 'packaging').map(i => `<option value="${i.sku}">${i.name} · ${i.price} ج</option>`).join('');
+  const opts = S.data().items.filter(i => i.kind !== 'packaging').map(i => `<option value="${i.sku}">${esc(i.name)} · ${i.price} ج</option>`).join('');
   const lrow = `<div class="lrow"><select name="sku">${opts}</select><input name="qty" type="number" min="1" value="1" class="num"><button type="button" class="ghost small rm" aria-label="شيل">${icon('x')}</button></div>`;
   openModal(`<form id="of">
     <div class="m-head"><h3>${edit ? `تعديل <span class="en">${esc(edit.no)}</span>` : source==='whatsapp'?'أوردر واتساب جديد':'أوردر موقع'}</h3></div>
@@ -670,23 +670,27 @@ function importForm() {
 }
 
 function adjustForm(sku) {
-  const i = S.item(sku);
+  const i = S.item(sku), full = i.kind === 'product' && isManager();   // name + price also go to the website
   openModal(`<form id="af"><div class="m-head"><h3 class="en" style="text-align:right">${esc(i.name)}</h3><p>الكمية دلوقتي <span class="num">${i.stock}</span></p></div>
-  <div class="m-body"><div class="grid2">
+  <div class="m-body">${full ? `<div class="grid2">
+    <div><label class="f">اسم المنتج</label><input name="pname" required class="en" value="${esc(i.name)}"></div>
+    <div><label class="f">السعر (ج)</label><input name="price" type="number" min="1" step="any" required class="num" value="${i.price}"></div>
+  </div><p class="note">الاسم والسعر والكمية متربطين بـ Shopify: أي تعديل هنا بيسمّع هناك، والعكس.</p>` : ''}<div class="grid2">
     <div><label class="f">نوع التعديل</label><select name="reason"><option value="count">جرد (الكمية الفعلية)</option><option value="manual">إضافة</option><option value="damage">تالف (خصم)</option></select></div>
-    <div><label class="f">الرقم</label><input name="n" type="number" min="0" required class="num"></div>
+    <div><label class="f">الرقم (سيبه فاضي لو الكمية زي ما هي)</label><input name="n" type="number" min="0" class="num"></div>
     <div><label class="f">الحد الأدنى للتنبيه</label><input name="min" type="number" min="0" value="${i.min}" class="num"></div>
   </div></div>
   <div class="m-foot"><button class="primary">حفظ</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
   $('#cx').onclick = () => modal.close();
-  $('#af').onsubmit = e => { e.preventDefault(); const f = e.target, n = +f.n.value;
-    const delta = f.reason.value==='count' ? n - i.stock : f.reason.value==='damage' ? -n : n;
+  $('#af').onsubmit = e => { e.preventDefault(); const f = e.target, n = +f.n.value, i = S.item(sku);   // fresh: it may have changed from Shopify while the window was open
+    if (full) try { S.editItem(sku, { name: f.pname.value === f.pname.defaultValue ? i.name : f.pname.value, price: f.price.value === f.price.defaultValue ? i.price : f.price.value }); } catch (err) { return fail(err.message); }
+    const delta = f.n.value === '' ? 0 : f.reason.value==='count' ? n - i.stock : f.reason.value==='damage' ? -n : n;
     if (delta) S.adjustStock(sku, delta, f.reason.value);
     i.min = +f.min.value; S.save(); closeModal(); toast('اتحفظ'); };
 }
 
 function batchForm() {
-  const opts = S.data().items.filter(i=>i.kind!=='bundle').map(i=>`<option value="${i.sku}">${i.name}</option>`).join('');
+  const opts = S.data().items.filter(i=>i.kind!=='bundle').map(i=>`<option value="${i.sku}">${esc(i.name)}</option>`).join('');
   openModal(`<form id="bf"><div class="m-head"><h3>دفعة تصنيع جديدة</h3></div>
   <div class="m-body"><div class="grid2">
     <div><label class="f">الصنف</label><select name="sku">${opts}</select></div>
