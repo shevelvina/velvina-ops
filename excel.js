@@ -1,9 +1,9 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=36';
+import * as S from './store.js?v=37';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
-const products = () => S.data().items.filter(i => i.kind !== 'packaging');
+const products = () => S.sellable();
 const H = { no:'رقم الأوردر', at:'تاريخ الإنشاء', src:'المصدر', name:'الاسم', phone:'الموبايل', gov:'المحافظة', address:'العنوان',
   delivery:'التوصيل', payment:'الدفع', fee:'الشحن', total:'الإجمالي', paid:'اتحصّل', status:'الحالة', tracking:'رقم الشحنة', notes:'ملاحظات' };
 const PAY = { cod:'عند الاستلام', xpay:'مدفوع' };
@@ -23,7 +23,7 @@ function download(X, aoa, file, dateCol = -1) {
 }
 
 export async function exportOrders(list, file) {
-  const X = await lib(), ps = products();
+  const X = await lib(), ps = S.data().items.filter(i => i.kind !== 'packaging' && (!S.isOff(i) || list.some(o => o.lines.some(l => l.sku === i.sku))));
   const head = [H.no, H.at, H.src, H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...ps.map(p => p.name), H.fee, H.total, H.paid, H.status, H.tracking, H.notes];
   const rows = list.map(o => [o.no, serial(o.createdAt), S.sourceName(o), o.name, String(o.phone || ''), o.delivery === 'pickup' ? '' : o.gov, o.delivery === 'pickup' ? '' : o.address,
     S.DELIVERY[o.delivery || 'bosta'], PAY[o.payment] || o.payment, ...ps.map(p => o.lines.filter(l => l.sku === p.sku).reduce((t, l) => t + l.qty, 0) || null),
@@ -70,6 +70,8 @@ export async function readOrders(file) {
   const X = await lib(), wb = X.read(await file.arrayBuffer());
   const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', blankrows: true });
   const head = (aoa[0] || []).map(norm), col = h => head.indexOf(norm(h)), ps = products();
+  const twice = ps.find((p, i) => ps.some((q, j) => j < i && norm(q.name) === norm(p.name)));
+  if (twice) throw new Error(`فيه منتجين بنفس الاسم "${twice.name}". غيّر اسم واحد منهم الأول.`);
   const missing = [H.src, H.name, H.phone].filter(h => col(h) < 0);
   if (!ps.some(p => col(p.name) >= 0)) missing.push('أعمدة المنتجات');
   if (missing.length) throw new Error(`الشيت ناقصه: ${missing.join('، ')}. نزّل النموذج الجديد واملاه.`);

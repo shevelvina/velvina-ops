@@ -1,5 +1,5 @@
-import * as S from './store.js?v=36';
-import * as XL from './excel.js?v=36';
+import * as S from './store.js?v=37';
+import * as XL from './excel.js?v=37';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -20,7 +20,7 @@ const pill = st => `<span class="pill ${st}"><i class="dot"></i>${S.STATUS[st]}<
 const lineTxt = o => o.lines.map(l => `${esc(S.item(l.sku).name)}${l.qty>1?` ×${l.qty}`:''}`).join(' · ');
 const isOpen = o => !['delivered','cancelled','returned'].includes(o.status);
 const HIDDEN_SKU = ['PK-BOTTLE','PK-LABEL'];   // come with the product from the factory, never tracked
-const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && !HIDDEN_SKU.includes(i.sku) && i.stock <= i.min);
+const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && !S.isOff(i) && !HIDDEN_SKU.includes(i.sku) && i.stock <= i.min);
 const toast = (msg, o = {}) => { const t = $('#toast');
   t.className = 'toast' + (o.err ? ' err' : '') + (o.action ? ' act' : '');
   t.innerHTML = `<span>${esc(msg)}</span>${o.action ? `<button>${esc(o.action[0])}</button>` : ''}`;
@@ -142,7 +142,7 @@ function stockTable(items) {
   return `<div class="card table"><table>
     <thead><tr><th>الصنف</th><th>على الرف</th>${prod?'<th>محجوز</th><th>متاح</th>':''}<th>الحد الأدنى</th><th>الحالة</th><th class="end"></th></tr></thead>
     <tbody>${items.map(i => { const low = i.stock <= i.min, pct = Math.max(0, Math.min(100, i.min ? i.stock / (i.min*3) * 100 : 100)), r = res[i.sku] || 0, av = i.stock - r;
-      return `<tr><td><span class="main-t en">${esc(i.name)}</span><span class="sub-t en">${esc(i.sku)}</span></td>
+      return `<tr><td><span class="main-t en">${esc(i.name)}</span><span class="sub-t"><span class="en">${esc(i.sku)}</span>${S.isOff(i) ? ' · متوقف على Shopify' : i.shopStatus === 'DRAFT' ? ' · مسودة على Shopify' : i.toShopify ? ' · بيتضاف على Shopify' : ''}</span></td>
       <td><div class="meter ${low?'low':''}"><span class="num">${i.stock}</span><span class="bar"><i style="width:${pct}%"></i></span></div></td>
       ${prod?`<td class="num" style="text-align:right">${r||'—'}</td><td class="num" style="text-align:right;${av<0?'color:var(--bad)':''}">${av}</td>`:''}
       <td class="num" style="text-align:right">${i.min}</td>
@@ -242,17 +242,17 @@ const views = {
   },
 
   inventory() {
-    const d = S.data();
-    const prods = d.items.filter(i => i.kind === 'product'), pk = d.items.filter(i => i.kind === 'packaging' && !HIDDEN_SKU.includes(i.sku));
+    const d = S.data(), res0 = S.reserved();
+    const prods = d.items.filter(i => i.kind === 'product' && (!S.isOff(i) || i.stock || res0[i.sku])), pk = d.items.filter(i => i.kind === 'packaging' && !HIDDEN_SKU.includes(i.sku));
     const total = prods.reduce((s,i) => s + i.stock, 0);
     const MOVE = {order:'أوردر',return:'مرتجع',batch:'دفعة',count:'جرد',damage:'تالف',manual:'يدوي',shopify:'تعديل من Shopify'};
     const steps = ['ordered','producing','arrived','counted'];
     return `
       <div class="head"><div><h1 class="ar">المخزون</h1></div>
-        <span class="grow"></span><button class="primary" id="new-batch">${icon('plus')}دفعة تصنيع</button></div>
+        <span class="grow"></span>${isManager() ? `<button id="new-prod">${icon('plus')}منتج جديد</button>` : ''}<button class="primary" id="new-batch">${icon('plus')}دفعة تصنيع</button></div>
       <div class="kpis">
         ${prods.map(i => kpi(`<span class="en">${esc(i.name)}</span>`, `<span class="num">${i.stock}</span>`, i.stock <= i.min ? `تحت الحد (${i.min})` : `الحد الأدنى ${i.min}`, { alert: i.stock <= i.min })).join('')}
-        ${kpi('إجمالي المنتج الجاهز', `<span class="num">${total}</span>`, 'عبوة 250 مل')}
+        ${kpi('إجمالي المنتج الجاهز', `<span class="num">${total}</span>`, `${prods.length} منتجات`)}
       </div>
       <h2>المنتجات</h2>${stockTable(prods)}
       <h2>مستلزمات التعبئة</h2>${stockTable(pk)}
@@ -578,7 +578,7 @@ const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
 const closeModal = () => { modal.close(); render(); };
 
 function orderForm(source, edit = null) {
-  const opts = S.data().items.filter(i => i.kind !== 'packaging').map(i => `<option value="${i.sku}">${esc(i.name)} · ${i.price} ج</option>`).join('');
+  const opts = S.data().items.filter(i => i.kind !== 'packaging' && (!S.isOff(i) || edit?.lines.some(l => l.sku === i.sku))).map(i => `<option value="${i.sku}">${esc(i.name)} · ${i.price} ج</option>`).join('');
   const lrow = `<div class="lrow"><select name="sku">${opts}</select><input name="qty" type="number" min="1" value="1" class="num"><button type="button" class="ghost small rm" aria-label="شيل">${icon('x')}</button></div>`;
   openModal(`<form id="of">
     <div class="m-head"><h3>${edit ? `تعديل <span class="en">${esc(edit.no)}</span>` : source==='whatsapp'?'أوردر واتساب جديد':'أوردر موقع'}</h3></div>
@@ -689,8 +689,20 @@ function adjustForm(sku) {
     i.min = +f.min.value; S.save(); closeModal(); toast('اتحفظ'); };
 }
 
+function productForm() {
+  openModal(`<form id="np"><div class="m-head"><h3>منتج جديد</h3><p>هيتعمل على Shopify كمسودة. ضيف له الصور والوصف هناك، وبعدها انشره.</p></div>
+  <div class="m-body"><label class="f">اسم المنتج</label><input name="pname" required class="en">
+    <div class="grid2"><div><label class="f">السعر (ج)</label><input name="price" type="number" min="1" step="any" required class="num"></div>
+    <div><label class="f">الكمية اللي عندك</label><input name="stock" type="number" min="0" value="0" required class="num"></div>
+    <div><label class="f">الحد الأدنى للتنبيه</label><input name="min" type="number" min="0" value="10" required class="num"></div></div></div>
+  <div class="m-foot"><button class="primary">إضافة</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
+  $('#cx').onclick = () => modal.close();
+  $('#np').onsubmit = e => { e.preventDefault(); const f = e.target;
+    try { const i = S.addItem({ name: f.pname.value, price: f.price.value, stock: f.stock.value, min: f.min.value }); closeModal(); toast(`اتضاف ${i.name}`); } catch (err) { fail(err.message); } };
+}
+
 function batchForm() {
-  const opts = S.data().items.filter(i=>i.kind!=='bundle').map(i=>`<option value="${i.sku}">${esc(i.name)}</option>`).join('');
+  const opts = S.data().items.filter(i=>i.kind!=='bundle' && !S.isOff(i)).map(i=>`<option value="${i.sku}">${esc(i.name)}</option>`).join('');
   openModal(`<form id="bf"><div class="m-head"><h3>دفعة تصنيع جديدة</h3></div>
   <div class="m-body"><div class="grid2">
     <div><label class="f">الصنف</label><select name="sku">${opts}</select></div>
@@ -1068,6 +1080,7 @@ function bind() {
   $('#o-import') && ($('#o-import').onclick = importForm);
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
   $('#new-web') && ($('#new-web').onclick = () => orderForm('shopify'));
+  $('#new-prod') && ($('#new-prod').onclick = productForm);
   $('#new-batch') && ($('#new-batch').onclick = batchForm);
   view.querySelectorAll('.new-wa').forEach(b => b.onclick = () => orderForm('whatsapp'));
   $('#pack-all') && ($('#pack-all').onclick = () => printPacking(S.data().orders.filter(x => ['confirmed','packing'].includes(x.status))));

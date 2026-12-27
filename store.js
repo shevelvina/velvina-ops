@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=36';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=37';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -84,14 +84,18 @@ export const sourceName = o => SOURCE[sourceOf(o)];
 export const RETURN_REASONS = ['رفض الاستلام','مش بيرد','عنوان غلط','العميلة لغت','منتج تالف','أخرى'];
 export const govs = GOVS;
 
-export const item = sku => db.items.find(i => i.sku === sku);
+// an order can arrive a moment before its new product does: show the code instead of breaking the page
+export const item = sku => db.items.find(i => i.sku === sku) || { sku, name: sku, kind: 'product', price: 0, stock: 0, min: 0 };
+export const isOff = i => ['ARCHIVED', 'DELETED'].includes(i.shopStatus);   // stopped in Shopify: kept for old orders, not for new ones
+export const sellable = () => db.items.filter(i => i.kind !== 'packaging' && !isOff(i));
+const PACK = { 'PK-CARD':1, 'PK-BAG':1 };                                    // every product ships with a card and a bag
 
 // expand order lines → stock consumption (bundle explodes into its parts)
 function consumption(lines) {
   const out = {};
   // products inside a bundle don't bring their own card/bag — the bundle's packaging covers it
   const add = (sku, q, inBundle) => {
-    const comp = db.components[sku];
+    const comp = db.components[sku] || (item(sku).kind === 'product' ? PACK : null);
     if (item(sku).kind !== 'bundle') out[sku] = (out[sku]||0) + q;
     if (comp && !inBundle) for (const [c, n] of Object.entries(comp)) add(c, n*q, item(sku).kind === 'bundle');
   };
@@ -209,6 +213,16 @@ export function editOrder(no, { delivery, name, phone, gov, address, payment, li
 }
 
 // name, price and stock are kept in step with Shopify, both ways, by the shopify-stock function
+export function addItem({ name, price, stock, min }) {
+  name = String(name).trim().replace(/\s+/g, ' '); price = Number(price); stock = Math.floor(Number(stock) || 0); min = Math.floor(Number(min) || 0);
+  if (!name) throw new Error('اكتب اسم المنتج');
+  if (!(price > 0)) throw new Error('السعر لازم يكون أكبر من صفر');
+  if (stock < 0 || min < 0) throw new Error('الكمية مينفعش تبقى بالسالب');
+  if (db.items.some(i => i.name.toLowerCase() === name.toLowerCase())) throw new Error('فيه صنف بنفس الاسم');
+  let sku; do sku = 'P' + Math.random().toString(36).slice(2, 7).toUpperCase(); while (db.items.some(i => i.sku === sku));
+  db.items.push({ sku, name, kind: 'product', price, stock: 0, min, toShopify: true });   // the server creates it in Shopify as a draft
+  db.items.sort(SORT.items); if (stock) move(sku, stock, 'manual', 'منتج جديد'); save(); return item(sku);
+}
 export function editItem(sku, { name, price }) {
   name = String(name).trim().replace(/\s+/g, ' '); price = Number(price);
   if (!name) throw new Error('اكتب اسم المنتج');
@@ -325,8 +339,9 @@ const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', c
 const MAP = ['custNotes', 'followed'];
 const ONE = ['settings', 'seq', 'components', 'fin_costs'];
 const SKU_ORDER = seed().items.map(i => i.sku);
+const rank = i => { const n = SKU_ORDER.indexOf(i.sku); return n >= 0 ? n : i.kind === 'product' ? 2.5 : 99; };   // new products sit after the first three
 const SORT = {
-  items: (a, b) => SKU_ORDER.indexOf(a.sku) - SKU_ORDER.indexOf(b.sku),
+  items: (a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)),
   orders: (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
   moves: (a, b) => new Date(b.at) - new Date(a.at),
   batches: (a, b) => b.id - a.id, tickets: (a, b) => b.id - a.id,
