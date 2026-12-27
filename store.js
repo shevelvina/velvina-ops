@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=41';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=42';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -64,17 +64,22 @@ export const save = () => {
 export const data = () => db;
 
 export const STATUS = {
-  new:'جديد', confirmed:'اتأكد', editing:'بيتعدل', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
+  new:'جديد', confirmed:'اتأكد', postponed:'مؤجل', vrobo:'Vrobo', editing:'بيتعدل', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
   in_transit:'في الطريق', ready_pickup:'جاهز للاستلام', delivered:'اتسلم', cancelled:'اتلغى', failed:'فشل التوصيل', returned:'راجع',
 };
 export const NEXT = {
-  new:['confirmed','editing','cancelled'], confirmed:['packing','editing','cancelled'], editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing','cancelled'],
+  new:['confirmed','postponed','vrobo','editing','cancelled'], confirmed:['packing','postponed','vrobo','editing','cancelled'],
+  postponed:['confirmed','vrobo','editing','cancelled'],   // the customer wants it later: units stay reserved, nothing is packed
+  vrobo:['confirmed','cancelled'],                         // nothing is prepared before a deposit is in
+  editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing','cancelled'],
   handed_to_bosta:['in_transit','failed'], in_transit:['delivered','failed'],
   failed:['returned','in_transit'], delivered:['returned'], cancelled:[], returned:[],
 };
 // pickup orders skip Bosta: packing → ready → handed over in person
 const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup','editing','cancelled'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
-export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => !['editing', 'cancelled'].includes(s) || !o.tracking);
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => ['editing', 'cancelled'].includes(s) ? !o.tracking : s !== 'vrobo' || !(o.deposit || o.paid));
+// what the courier (or we, at pickup) still has to collect: the total less the deposit
+export const codOf = o => Math.max(0, Number(o.total || 0) - (Number(o.deposit) || 0));
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
 // where the order came from. Excel imports keep source 'whatsapp' (message order) and carry the real channel in `via`
 export const CHANNELS = { facebook:'فيسبوك', instagram:'انستجرام', whatsapp:'واتساب', tiktok:'تيك توك' };
@@ -140,16 +145,22 @@ export async function createOrder({ source, via = '', delivery = 'bosta', name, 
   const o = {
     no, source, ...(via && { via }), delivery, name, phone, gov, address, payment, notes: notes||'',
     lines: lines.map(l => ({ ...l, price: item(l.sku).price })),
-    subtotal, fee, total: subtotal + fee, status:'new', paid: payment === 'xpay',
+    subtotal, fee, total: subtotal + fee, status: payment !== 'xpay' && isVrobo(phone) ? 'vrobo' : 'new', paid: payment === 'xpay',
     tracking:'', returnReason:'', assignee:'',
     events:[{ to:'new', at:new Date().toISOString() }], createdAt:new Date().toISOString(),
   };
+  o.events[0].to = o.status;
   db.orders.unshift(o); save(); return o;
 }
 
 export function setStatus(no, to, extra = {}) {
   const o = db.orders.find(o => o.no === no);
   if (!nextFor(o).includes(to) || to === 'editing' || (o.status === 'editing' && to !== 'cancelled')) throw new Error('انتقال غير مسموح');   // edits go through startEdit / finishEdit
+  if (o.status === 'vrobo' && to === 'confirmed' && !o.paid) {
+    const d = Number(extra.deposit);
+    if (!(d > 0)) throw new Error('سجّل الديبوزت الأول');
+    if (d > o.total) throw new Error('الديبوزت أكبر من إجمالي الأوردر');
+  }
   if (o.status === 'editing') { Object.assign(o, o.editFrom); delete o.editFrom; }
   // packed but never left: everything goes back on the shelf
   if (to === 'cancelled' && ['packing', 'ready_pickup'].includes(o.status))
@@ -160,7 +171,7 @@ export function setStatus(no, to, extra = {}) {
     for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);   // with its card and bag
   if (to === 'delivered') { o.deliveredAt = new Date().toISOString(); if (o.payment === 'cod') o.paid = true; }
   Object.assign(o, extra);
-  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || extra.cancelReason || '' });
+  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || extra.cancelReason || (extra.deposit ? `ديبوزت ${extra.deposit} ج` : '') });
   o.status = to; save();
 }
 
@@ -188,7 +199,8 @@ export function setStatusUndoable(no, to, extra = {}) {
   const made = db.moves.slice(0, db.moves.length - m0);
   return () => {
     for (const m of made) move(m.sku, -m.delta, 'manual', `${no} تراجع`);
-    Object.assign(db.orders.find(x => x.no === no), before, { events: [...before.events, { from: to, to: before.status, at: new Date().toISOString(), note: 'تراجع' }] });
+    const cur = db.orders.find(x => x.no === no); for (const k of Object.keys(extra)) if (!(k in before)) delete cur[k];
+    Object.assign(cur, before, { events: [...before.events, { from: to, to: before.status, at: new Date().toISOString(), note: 'تراجع' }] });
     save();
   };
 }
@@ -205,10 +217,10 @@ export function shortages(no) {
     .filter(x => x.have < x.need);
 }
 
-// units held by open orders that haven't been packed yet (new / confirmed)
+// units held by open orders that haven't been packed yet (new / confirmed / postponed / vrobo)
 export function reserved() {
   const out = {};
-  for (const o of db.orders) if (['new', 'confirmed', 'editing'].includes(o.status))
+  for (const o of db.orders) if (['new', 'confirmed', 'postponed', 'vrobo', 'editing'].includes(o.status))
     for (const [sku, q] of Object.entries(consumption(o.editFrom?.lines || o.lines))) if (item(sku).kind === 'product') out[sku] = (out[sku] || 0) + q;
   return out;
 }
@@ -216,7 +228,7 @@ export function reserved() {
 // edit an order until it's handed to the courier
 // ---- editing: the order moves to 'editing' (keeping a copy of what it was), gets changed, then goes back to 'confirmed'.
 // Until then Shopify and the reserved stock stay as they were; confirming sends the change to both.
-export const EDITABLE = ['new', 'confirmed', 'packing', 'ready_pickup'];
+export const EDITABLE = ['new', 'confirmed', 'postponed', 'packing', 'ready_pickup'];
 const EDIT_KEYS = ['delivery', 'name', 'phone', 'gov', 'address', 'payment', 'paid', 'notes', 'lines', 'subtotal', 'fee', 'total'];
 export const canEdit = o => EDITABLE.includes(o.status) && !o.tracking;
 export function startEdit(no) {
@@ -316,12 +328,27 @@ function ensure() {
   db.templates ||= TEMPLATES.map(([id, title, body]) => ({ id, title, body }));
   db.tickets ||= [];
   db.followed ||= {};
+  db.vrobo ||= {};
   db.seq.ticket ||= 0;
   save();
 }
 ensure();
 
 export const normPhone = p => String(p || '').replace(/\D/g, '').replace(/^20/, '0');
+
+// Vrobo: customers who must pay a deposit first. Kept by the last 10 digits, so 010…, +2010… and 2010… are the same person.
+// shopify-create and shopify-orders read the same list, to send new orders there by themselves.
+export const phoneKey = p => { const k = String(p || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').slice(-10); return k.length === 10 ? k : ''; };
+export const isVrobo = phone => !!db.vrobo?.[phoneKey(phone)];
+const vroboMoves = (phone, on) => db.orders.filter(o => phoneKey(o.phone) === phoneKey(phone) && (on ? ['new', 'confirmed', 'postponed'].includes(o.status) && !o.paid && !o.deposit : o.status === 'vrobo'));
+export const vroboCount = (phone, on) => vroboMoves(phone, on).length;
+export function setVrobo(phone, on) {
+  const k = phoneKey(phone); if (!k) throw new Error('رقم الموبايل مش مظبوط');
+  const at = new Date().toISOString(), list = vroboMoves(phone, on), to = on ? 'vrobo' : 'new';
+  db.vrobo[k] = on ? { at } : false;
+  for (const o of list) { o.events.push({ from: o.status, to, at, note: on ? 'العميل اتصنّف Vrobo' : 'العميل اتشال من Vrobo' }); o.status = to; }
+  save(); return list.length;
+}
 
 export function customers() {
   const map = new Map();
@@ -336,12 +363,13 @@ export function customers() {
   return [...map.values()].map(c => {
     const delivered = c.orders.filter(o => o.status === 'delivered').length;
     const refused = c.orders.filter(o => o.status === 'returned' && ['رفض الاستلام','مش بيرد'].includes(o.returnReason)).length;
-    const tags = [];
+    const tags = [], vrobo = isVrobo(c.phone);
+    if (vrobo) tags.push(['vrobo', 'Vrobo']);
     if (delivered >= 2) tags.push(['repeat', 'رجعت تشتري']);
     if (c.spent >= 2000) tags.push(['vip', 'VIP']);
     if (refused) tags.push(['risk', 'رفضت استلام']);
     if (c.orders.length === 1) tags.push(['new', 'أول أوردر']);
-    return { ...c, delivered, refused, tags, last: c.orders.at(-1).createdAt, first: c.orders[0].createdAt, note: db.custNotes[c.key] || '' };
+    return { ...c, vrobo, delivered, refused, tags, last: c.orders.at(-1).createdAt, first: c.orders[0].createdAt, note: db.custNotes[c.key] || '' };
   }).sort((a, b) => new Date(b.last) - new Date(a.last));
 }
 export function setCustNote(key, note) { db.custNotes[key] = note; save(); }
@@ -384,7 +412,7 @@ export function advanceTicket(id, to, note = '') {
 // ================= cloud sync (Supabase) =================
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id', fin_expenses:'id', fin_settlements:'id' };
-const MAP = ['custNotes', 'followed', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
+const MAP = ['custNotes', 'followed', 'vrobo', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
 const ONE = ['settings', 'seq', 'components', 'fin_costs'];
 const SKU_ORDER = seed().items.map(i => i.sku);
 const rank = i => { const n = SKU_ORDER.indexOf(i.sku); return n >= 0 ? n : i.kind === 'product' ? 2.5 : 99; };   // new products sit after the first three

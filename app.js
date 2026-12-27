@@ -1,5 +1,5 @@
-import * as S from './store.js?v=41';
-import * as XL from './excel.js?v=41';
+import * as S from './store.js?v=42';
+import * as XL from './excel.js?v=42';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -18,6 +18,7 @@ const isLate = o => o.status === 'new' && Date.now() - new Date(o.createdAt) > 8
 const initial = n => esc((n||'؟').trim()[0]);
 const pill = st => `<span class="pill ${st}"><i class="dot"></i>${S.STATUS[st]}</span>`;
 const lineTxt = o => o.lines.map(l => `${esc(S.item(l.sku).name)}${l.qty>1?` ×${l.qty}`:''}`).join(' · ');
+const payTxt = (o, waiting = '') => o.payment !== 'cod' ? 'xpay · مدفوع' : o.paid ? 'عند الاستلام · اتحصّل' : `عند الاستلام${o.deposit ? ` · ديبوزت ${o.deposit} ج` : waiting}`;
 const isOpen = o => !['delivered','cancelled','returned'].includes(o.status);
 const HIDDEN_SKU = ['PK-BOTTLE','PK-LABEL'];   // come with the product from the factory, never tracked
 const lowItems = () => S.data().items.filter(i => i.kind !== 'bundle' && !S.isOff(i) && !HIDDEN_SKU.includes(i.sku) && i.stock <= i.min);
@@ -100,7 +101,7 @@ function printPacking(list) {
     <h2 dir="ltr" style="text-align:right">${esc(o.no)}</h2><small>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span> · ${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}${o.tracking?` · <span dir="ltr">${esc(o.tracking)}</span>`:''}</small>
     <table>${o.lines.map(l => `<tr><td><span class="box"></span><span dir="ltr">${esc(S.item(l.sku).name)}</span></td><td dir="ltr">×${l.qty}</td></tr>`).join('')}
     <tr><td><span class="box"></span>كارت شكر + شنطة</td><td></td></tr></table>
-    ${o.notes?`<div>ملاحظات: ${esc(o.notes)}</div>`:''}<div>${o.payment==='cod'&&!o.paid?`تحصيل ${o.total} ج`:'مدفوع'}</div></div>`).join('')}</body></html>`);
+    ${o.notes?`<div>ملاحظات: ${esc(o.notes)}</div>`:''}<div>${o.payment==='cod'&&!o.paid&&S.codOf(o)?`تحصيل ${S.codOf(o)} ج${o.deposit?` (ديبوزت ${o.deposit} ج اتدفع)`:''}`:'مدفوع'}</div></div>`).join('')}</body></html>`);
   w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
 }
 // what export and print work on: the ticked orders if any, otherwise everything in the current tab and filters
@@ -116,7 +117,7 @@ function printOrders(list) {
     </style></head><body><h2>${title}</h2><p>${list.length} أوردر · إجمالي ${list.reduce((s, o) => s + Number(o.total || 0), 0).toLocaleString('en-US')} ج · اتطبع ${time(new Date().toISOString())}</p>
     <table><thead><tr><th>الأوردر</th><th>تاريخ الإنشاء</th><th>المصدر</th><th>العميلة</th><th>الموبايل</th><th>المنتجات</th><th>التوصيل</th><th>الدفع</th><th>الحالة</th><th>الإجمالي</th></tr></thead><tbody>
     ${list.map(o => `<tr><td class="nw"><bdi>${esc(o.no)}</bdi></td><td class="nw">${fullDate(o.createdAt)}<br>${hm(o.createdAt)}</td><td>${S.sourceName(o)}</td><td>${esc(o.name)}</td><td class="nw"><bdi>${esc(o.phone)}</bdi></td><td><bdi>${lineTxt(o)}</bdi></td>
-      <td>${o.delivery==='pickup' ? 'استلام من عندنا' : `${esc(o.gov)}، ${esc(o.address)}`}</td><td>${o.payment==='cod' ? (o.paid ? 'عند الاستلام · اتحصّل' : 'عند الاستلام') : 'xpay · مدفوع'}</td><td>${S.STATUS[o.status]}</td><td class="nw">${Number(o.total||0).toLocaleString('en-US')} ج</td></tr>`).join('')}</tbody></table></body></html>`);
+      <td>${o.delivery==='pickup' ? 'استلام من عندنا' : `${esc(o.gov)}، ${esc(o.address)}`}</td><td>${payTxt(o)}</td><td>${S.STATUS[o.status]}</td><td class="nw">${Number(o.total||0).toLocaleString('en-US')} ج</td></tr>`).join('')}</tbody></table></body></html>`);
   w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
 }
 let flashNo = null;
@@ -132,7 +133,7 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
       ${full?`<td class="c-date">${fullDate(o.createdAt)}<span class="sub-t">${ago(o.createdAt)}</span></td><td class="c-src"><span class="tagx">${S.sourceName(o)}</span></td>`:''}
       <td class="c-who"><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
       <td class="c-prod"><span class="en">${lineTxt(o)}</span></td>
-      <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${o.payment==='cod'?(o.paid?'عند الاستلام · اتحصّل':'عند الاستلام · لسه'):'xpay · مدفوع'}</span></td>
+      <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${payTxt(o, ' · لسه')}</span></td>
       <td class="c-st">${pill(o.status)}</td>
       <td class="end c-tot">${egp(o.total)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -159,7 +160,7 @@ const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
   const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
+  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
     .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
   if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
@@ -187,6 +188,7 @@ const views = {
       <div class="head"><div><h1 class="ar">${greet}</h1><p>${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
       ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span></h2>
       ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
+      ${sees(['confirm','support']) ? ['vrobo','postponed'].map(s => { const l = o.filter(x => x.status === s).sort(oldest); return l.length ? `<h2>${s === 'vrobo' ? 'Vrobo، مستنيين ديبوزت' : 'مؤجل، محجوز لحد ما العميل يطلبه'} <span class="n">${l.length}</span></h2>${ordersTable(l)}` : ''; }).join('') : ''}
       ${sees(['confirm','support']) && o.some(x => x.status === 'editing') ? `<h2>مستنية تعديل <span class="n">${o.filter(x => x.status === 'editing').length}</span></h2>${ordersTable(o.filter(x => x.status === 'editing'))}` : ''}
       ${sees(['fulfil']) ? `<h2>للتجهيز <span class="n">${toPack.length}</span>${toPack.length?'<span class="grow"></span><button class="small ghost" id="pack-all">طباعة قايمة التجهيز</button>':''}</h2>${ordersTable(toPack, { emptyT:'مفيش حاجة للتجهيز' })}` : ''}
       ${sees(['confirm','support']) && failed.length ? `<h2>فشل التوصيل <span class="n">${failed.length}</span></h2>${ordersTable(failed)}` : ''}
@@ -230,7 +232,7 @@ const views = {
         ${kpi('في الطريق', inFlight.filter(o=>o.status!=='failed').length, 'مع Bosta دلوقتي')}
         ${kpi('فشل التوصيل', inFlight.filter(o=>o.status==='failed').length, 'محتاج تواصل مع العميلة', { alert: inFlight.some(o=>o.status==='failed') })}
         ${kpi('نسبة المرتجع', `<span class="num">${rate}%</span>`, `${returned.length} من ${delivered + returned.length} شحنة`)}
-        ${(() => { const un = d.orders.filter(o => o.status === 'delivered' && o.delivery !== 'pickup' && o.payment === 'cod' && !o.settled); return kpi('مع Bosta لسه ما اتحوّلش', egp(un.reduce((t, o) => t + o.total, 0)), `${un.length} أوردر`); })()}
+        ${(() => { const un = d.orders.filter(o => o.status === 'delivered' && o.delivery !== 'pickup' && o.payment === 'cod' && !o.settled); return kpi('مع Bosta لسه ما اتحوّلش', egp(un.reduce((t, o) => t + S.codOf(o), 0)), `${un.length} أوردر`); })()}
       </div>
       <h2>شحنات شغالة <span class="n">${inFlight.length}</span></h2>${ordersTable(inFlight, { emptyT:'مفيش شحنات في الطريق' })}
       <h2>المرتجع <span class="n">${returned.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
@@ -277,8 +279,8 @@ const views = {
     const spent = list.reduce((s, c) => s + c.spent, 0);
     if (cq2) list = list.filter(c => [c.name, c.phone, c.gov].join(' ').toLowerCase().includes(cq2.toLowerCase()));
     if (custTag !== 'all') list = list.filter(c => c.tags.some(t => t[0] === custTag));
-    const tagPill = ([k, t]) => `<span class="pill ${k==='risk'?'low':k==='repeat'||k==='vip'?'ok':''}">${t}</span>`;
-    const tabs = [['all','الكل',all],['new','أول أوردر'],['repeat','رجعت تشتري',repeat],['vip','VIP'],['risk','رفضت استلام',risk]]
+    const tagPill = ([k, t]) => `<span class="pill ${k==='risk'||k==='vrobo'?'low':k==='repeat'||k==='vip'?'ok':''}">${t}</span>`;
+    const tabs = [['all','الكل',all],['new','أول أوردر'],['repeat','رجعت تشتري',repeat],['vip','VIP'],['risk','رفضت استلام',risk],['vrobo','Vrobo']]
       .map(([k,t,n]) => [k,t,n ?? S.customers().filter(c => c.tags.some(x => x[0]===k)).length]);
     return `
       <div class="head"><div><h1 class="ar">العملاء</h1></div>
@@ -509,6 +511,24 @@ function cancelForm(no) {
     mine(no); S.cancelOrder(no, r).then(warn => { modal.close(); render(); if (curNo === no) openDrawer(no); toast(`${no} اتلغى هنا وعلى Shopify${warn ? ` · ${warn}` : ''}`); })
       .catch(err => { modal.close(); render(); fail(err.message); }); };
 }
+// a Vrobo order starts moving only when its deposit is written down
+function depositForm(no) {
+  const o = S.data().orders.find(x => x.no === no);
+  openModal(`<form id="df"><div class="m-head"><h3>ديبوزت <span class="en">${esc(no)}</span></h3></div>
+    <div class="m-body"><label class="f">المبلغ اللي وصل (الإجمالي ${o.total} ج)</label><input name="d" type="number" min="1" max="${o.total}" step="any" class="num" required autofocus>
+      <p class="note" id="dleft" style="margin-top:8px"></p></div>
+    <div class="m-foot"><button class="primary">سجّل وأكّد الأوردر</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
+  const f = $('#df'); $('#cx').onclick = () => modal.close();
+  f.d.oninput = () => { const d = +f.d.value || 0; $('#dleft').textContent = d > 0 && d <= o.total ? `الباقي عند الاستلام: ${S.codOf({ total: o.total, deposit: d })} ج` : ''; };
+  f.onsubmit = e => { e.preventDefault(); const d = +f.d.value; modal.close(); try { doStatus(no, 'confirmed', { deposit: d }); } catch (err) { fail(err.message); } };
+}
+async function toggleVrobo(phone, done) {
+  const on = !S.isVrobo(phone), n = S.vroboCount(phone, on);
+  if (!await ask(on ? `تصنّف العميل ده Vrobo؟ أي أوردر جديد من رقمه مش هيتجهّز غير بعد ديبوزت.${n ? ` و${n} من أوردراته اللي لسه ما اتجهزتش هتتنقل لـ Vrobo.` : ''}`
+    : `تشيل العميل من Vrobo؟${n ? ` و${n} من أوردراته هترجع "جديد".` : ''}`, { danger: on })) return;
+  try { S.setVrobo(phone, on); } catch (err) { return fail(err.message); }
+  render(); done(); toast(on ? 'العميل بقى Vrobo' : 'العميل اتشال من Vrobo');
+}
 function openDrawer(no) {
   curNo = no;
   const o = S.data().orders.find(o => o.no === no);
@@ -518,14 +538,14 @@ function openDrawer(no) {
   loadTeam();
   const viaBosta = S.cloud && !pickup;
   if (viaBosta) next.splice(0, next.length, ...next.filter(s => s !== 'handed_to_bosta'));
-  const short = ['new','confirmed'].includes(o.status) ? S.shortages(no) : [];
+  const short = ['new','confirmed','postponed'].includes(o.status) ? S.shortages(no) : [];
   const primary = next.find(s => !['cancelled','failed','returned','editing'].includes(s));
   const secondary = next.filter(s => s !== primary);
   const ship = ['handed_to_bosta','in_transit','failed','delivered'].includes(o.status) ? S.shopShip(no) : null;
   dbody.innerHTML = `
     <div class="d-head">
       <div class="row"><h3 class="en">${esc(o.no)}</h3>${pill(o.status)}<button class="ghost small x" id="dx" aria-label="قفل">${icon('x')}</button></div>
-      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span><span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span>${ship && !ship.e ? `<span class="tagx">${ship.sig.endsWith('|paid') ? 'متسلم ومدفوع' : 'متشحن'} على Shopify</span>` : ''}</div>
+      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span><span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span>${o.deposit?`<span class="tagx">ديبوزت ${egp(o.deposit)}</span>`:''}${ship && !ship.e ? `<span class="tagx">${ship.sig.endsWith('|paid') ? 'متسلم ومدفوع' : 'متشحن'} على Shopify</span>` : ''}</div>
     </div>
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
@@ -533,6 +553,8 @@ function openDrawer(no) {
       ${ship?.e ? `<div class="card d-card note" style="color:var(--bad)"><p style="margin:0 0 10px">الشحن لسه ما اتسجلش على Shopify: ${esc(ship.e)}</p><button class="small" id="d-ship">جرّب تاني</button></div>` : ''}
       ${o.shopOpen ? `<div class="card d-card note" style="color:var(--bad)"><p style="margin:0 0 10px">المرتجع اتسجل هنا، بس الأوردر لسه مفتوح على Shopify: ${esc(o.shopOpen)}</p><button class="small" id="d-shop">جرّب تقفله تاني</button></div>` : ''}
       ${o.shopCancelled && isOpen(o) ? '<div class="card d-card note" style="color:var(--bad)">الأوردر اتلغى من Shopify والشحنة لسه عند Bosta. كلّم Bosta ترجّعها.</div>' : ''}
+      ${o.status === 'vrobo' ? '<div class="card d-card note">الأوردر واقف لحد ما العميل يدفع ديبوزت. أول ما يوصل دوس <b>الديبوزت وصل</b> واكتب المبلغ. القطعة محجوزة.</div>' : ''}
+      ${o.status === 'postponed' ? '<div class="card d-card note">العميل طلب يستلم بعدين. القطعة محجوزة له، ولما يطلبه دوس <b>اتأكد</b>.</div>' : ''}
       ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>اتأكد</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
         <div class="who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
@@ -540,11 +562,13 @@ function openDrawer(no) {
           <a class="btn small" style="text-decoration:none" href="${wa}" target="_blank" rel="noopener">${icon('wa')}واتساب</a></div>
         <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select>
         <dl class="kv">${pickup ? '<dt>الاستلام</dt><dd>من عندنا</dd>' : `<dt>المحافظة</dt><dd>${esc(o.gov)}</dd><dt>العنوان</dt><dd>${esc(o.address)}</dd>`}
-        ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl></div></div>
+        ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl>
+        ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}</div></div>
       <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span>${egp(l.price*l.qty)}</div>`).join('')}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
-        <div class="tot"><span>الإجمالي</span>${egp(o.total)}</div></div></div>
+        ${o.deposit ? `<div class="ln" style="color:var(--text-2)"><span>ديبوزت اتدفع</span><span>− ${egp(o.deposit)}</span></div>` : ''}
+        <div class="tot"><span>${o.deposit ? `الإجمالي ${egp(o.total)} · الباقي` : 'الإجمالي'}</span>${egp(o.deposit ? (o.paid ? 0 : S.codOf(o)) : o.total)}</div></div></div>
       <div class="d-sec"><h4>التشغيل</h4><div class="grid2">
         <div><label class="f">المسؤول</label>${TEAM.length ? `<select id="asg"><option value="">—</option>${[...new Set([...TEAM.map(m => m.name), o.assignee].filter(Boolean))].map(n => `<option ${n === o.assignee ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input id="asg" value="${esc(o.assignee)}" placeholder="اسم الشخص">`}</div>
         ${pickup ? '' : `<div><label class="f">رقم شحنة Bosta</label><input id="trk" class="en" value="${esc(o.tracking)}" placeholder="—"></div>`}
@@ -556,7 +580,7 @@ function openDrawer(no) {
       ${next.includes('returned') ? `<label class="f">سبب المرتجع (التالف مش بيرجع للرف)</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
       <div class="d-sec"><h4>السجل</h4><div class="log">${o.events.slice().reverse().map(e => `<div><span>${time(e.at)}</span><span>${S.STATUS[e.to]}${e.note?` · ${esc(e.note)}`:''}</span></div>`).join('')}</div></div>
     </div>
-    ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
+    ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${o.status === 'vrobo' && !o.paid ? 'الديبوزت وصل' : S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
       ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}</div>` : ''}`;
   const persist = () => { const p = { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) };
     if (Object.keys(p).some(k => (o[k] || '') !== p[k])) { S.updateOrder(no, p); toast('اتحفظ'); } };
@@ -569,12 +593,13 @@ function openDrawer(no) {
   };
   $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await printAwb(); } catch (err) { fail(err.message); } e.target.disabled = false; });
   $('#b-create') && ($('#b-create').onclick = async e => {
-    if (!await ask(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid ? ` المندوب هيحصّل ${o.total} ج.` : ''}`)) return;
+    if (!await ask(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid && S.codOf(o) ? ` المندوب هيحصّل ${S.codOf(o)} ج.` : ''}`)) return;
     e.target.disabled = true; persist();
     try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
     catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
+  $('#d-vrobo') && ($('#d-vrobo').onclick = () => { persist(); toggleVrobo(o.phone, () => openDrawer(no)); });
   $('#d-ship') && ($('#d-ship').onclick = async e => { e.target.disabled = true;
     try { const warn = await S.shipNow(no); warn ? fail(warn) : toast(`${no} اتسجل على Shopify`); } catch (err) { fail(err.message); }
     setTimeout(() => { if (curNo === no) openDrawer(no); }, 800); });
@@ -590,6 +615,7 @@ function openDrawer(no) {
     if (to === 'packing' && S.shortages(no).length && !await ask('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
     if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !await ask('مفيش رقم شحنة. تكمّل؟')) return;
     if (to === 'cancelled') return cancelForm(no);
+    if (o.status === 'vrobo' && to === 'confirmed' && !o.paid) return depositForm(no);
     if (to === 'editing') { try { S.startEdit(no); render(); openDrawer(no); toast(`${no} ← ${S.STATUS.editing}`); } catch (err) { fail(err.message); } return; }
     if (o.status === 'editing') {
       const all = dbody.querySelectorAll('button'); all.forEach(x => x.disabled = true); toast('بنعدّل الأوردر على Shopify…');
@@ -599,7 +625,7 @@ function openDrawer(no) {
     }
     if (to === 'returned') return doReturn(no, $('#rsn').value);
     if (to === 'delivered' && S.cloud) {   // Shopify can't un-pay an order, so ask first and offer no undo
-      if (!await ask(`${no} اتسلم${o.payment === 'cod' && !o.paid ? ` والـ ${o.total} ج اتحصّلوا` : ''}؟ هيتسجل على Shopify ومفيش تراجع.`)) return;
+      if (!await ask(`${no} اتسلم${o.payment === 'cod' && !o.paid && S.codOf(o) ? ` والـ ${S.codOf(o)} ج اتحصّلوا` : ''}؟ هيتسجل على Shopify ومفيش تراجع.`)) return;
       try { S.setStatus(no, to); flashNo = no; render(); flashNo = null; openDrawer(no); toast(`${no} ← ${S.STATUS[to]}`); } catch (err) { fail(err.message); }
       return;
     }
@@ -647,11 +673,12 @@ function orderForm(source, edit = null) {
     f.querySelectorAll('.lrow').forEach((r, i) => { r.querySelector('select').value = edit.lines[i].sku; r.querySelector('input').value = edit.lines[i].qty; });
   }
   f.phone.addEventListener('change', () => {
+    if (!edit && S.isVrobo(f.phone.value)) fail('العميل ده Vrobo: الأوردر هيستنى ديبوزت');
     if (edit) return; const k = f.phone.value.replace(/\D/g,'').slice(-10); if (k.length < 10) return;
     const c = S.customers().find(c => c.key.slice(-10) === k), last = c?.orders.at(-1); if (!c) return;
     if (!f.name.value.trim()) f.name.value = c.name;
     if (last && last.delivery !== 'pickup' && !f.address.value.trim()) { f.gov.value = last.gov; f.address.value = last.address; }
-    sum(); toast(`عميلة قديمة · ${c.orders.length} أوردر`);
+    sum(); if (!c.vrobo) toast(`عميلة قديمة · ${c.orders.length} أوردر`);
   });
   const read = () => [...f.querySelectorAll('.lrow')].map(r => ({ sku:r.querySelector('select').value, qty:+r.querySelector('input').value||0 })).filter(l => l.qty>0);
   const sum = () => {
@@ -690,7 +717,7 @@ function importForm() {
     box.innerHTML = rows.length ? `<p class="note">${rows.length} صف${bad ? ` · ${bad} فيهم غلط ومش هيتسجلوا` : ''}${dup ? ` · ${dup} ممكن يكونوا مكررين، علّم عليهم لو عايزهم` : ''}</p>
       ${S.data().settings.wa?.auto ? '<p class="note" style="color:var(--bad)">الرسايل الأوتوماتيك شغالة: ممكن تتبعت رسالة تأكيد لكل عميلة في الشيت.</p>' : ''}
       <div class="x-list">${rows.map((r, i) => `<label class="x-row"><input type="checkbox" class="cb xr" value="${i}" ${r.errors.length ? 'disabled' : r.dup ? '' : 'checked'}><span><b>${esc(r.order.name || '—')}</b> <span class="en">${esc(r.order.phone)}</span>
-        <span class="sub-t">صف ${r.row} · ${S.CHANNELS[r.order.via] || '—'} · ${r.order.lines.map(l => `${esc(S.item(l.sku).name)} ×${l.qty}`).join(' · ') || 'من غير منتجات'} · ${r.order.delivery === 'pickup' ? 'استلام من عندنا' : esc(r.order.gov || '—')} · ${r.order.payment === 'xpay' ? 'xpay · مدفوع' : 'عند الاستلام'}</span>
+        <span class="sub-t">صف ${r.row} · ${S.CHANNELS[r.order.via] || '—'} · ${r.order.payment !== 'xpay' && S.isVrobo(r.order.phone) ? '<b>Vrobo، هيستنى ديبوزت</b> · ' : ''}${r.order.lines.map(l => `${esc(S.item(l.sku).name)} ×${l.qty}`).join(' · ') || 'من غير منتجات'} · ${r.order.delivery === 'pickup' ? 'استلام من عندنا' : esc(r.order.gov || '—')} · ${r.order.payment === 'xpay' ? 'xpay · مدفوع' : 'عند الاستلام'}</span>
         ${r.errors.length || r.dup ? `<span class="x-err">${esc([...r.errors, r.dup].filter(Boolean).join(' · '))}</span>` : ''}</span></label>`).join('')}</div>` : '<p class="note">الشيت فاضي.</p>';
     box.querySelectorAll('.xr').forEach(c => c.onchange = count); count();
   };
@@ -771,7 +798,9 @@ function openCustomer(key) {
       </div>
       <div class="d-sec"><h4>تواصل</h4><div class="card d-card" style="display:flex;gap:8px;flex-wrap:wrap">
         <a class="btn" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(c.phone)}">${icon('wa')}واتساب</a>
-        <button id="c-ticket">${icon('plus')}طلب مرتجع / شكوى</button></div></div>
+        <button id="c-ticket">${icon('plus')}طلب مرتجع / شكوى</button>
+        ${S.phoneKey(c.phone) ? `<button id="c-vrobo">${c.vrobo ? 'شيله من Vrobo' : 'صنّفه Vrobo'}</button>` : ''}</div>
+        ${c.vrobo ? '<p class="note" style="margin:8px 0 0">أي أوردر من الرقم ده بيستنى ديبوزت قبل التجهيز.</p>' : ''}</div>
       <div class="d-sec"><h4>ملاحظات</h4><textarea id="c-note" rows="3" placeholder="مقاسها، الريحة المفضلة، أي حاجة تفيد الفريق…">${esc(c.note)}</textarea></div>
       <div class="d-sec"><h4>الأوردرات</h4><div class="card d-card lines-l">
         ${c.orders.slice().reverse().map(o => `<div class="ln click-o" data-no="${esc(o.no)}" style="cursor:pointer"><span><span class="en">${esc(o.no)}</span> <span style="color:var(--text-3)">· ${date(o.createdAt)}</span><span class="sub-t en">${lineTxt(o)}</span></span><span style="text-align:left">${egp(o.total)}<br>${pill(o.status)}</span></div>`).join('')}
@@ -782,6 +811,7 @@ function openCustomer(key) {
   $('#c-note').onchange = () => { saveNote(); toast('الملاحظة اتحفظت'); };
   $('#dx').onclick = () => { saveNote(); hideDrawer(); };
   scrim.onclick = () => { saveNote(); hideDrawer(); };
+  $('#c-vrobo') && ($('#c-vrobo').onclick = () => { saveNote(); toggleVrobo(c.phone, () => openCustomer(key)); });
   $('#c-ticket').onclick = () => ticketForm(c.orders.at(-1).no);
   dbody.querySelectorAll('.click-o').forEach(el => el.onclick = () => { saveNote(); drawer.classList.add('swap'); openDrawer(el.dataset.no); requestAnimationFrame(() => drawer.classList.remove('swap')); });
   drawer.classList.add('on'); scrim.classList.add('on'); drawer.setAttribute('aria-hidden','false');
@@ -823,7 +853,7 @@ function inviteForm() {
 }
 
 let auditCache = null, auditF = { actor:'', collection:'' };
-const AR = { status:'الحالة', assignee:'المسؤول', tracking:'رقم الشحنة', returnReason:'سبب المرتجع', notes:'الملاحظات', paid:'التحصيل', address:'العنوان', gov:'المحافظة', phone:'الموبايل', name:'الاسم', stock:'الكمية', min:'الحد الأدنى', fee:'السعر', done:'خلص', body:'النص', v:'القيمة', payment:'الدفع', total:'الإجمالي', lines:'المنتجات' };
+const AR = { status:'الحالة', assignee:'المسؤول', tracking:'رقم الشحنة', returnReason:'سبب المرتجع', notes:'الملاحظات', paid:'التحصيل', address:'العنوان', gov:'المحافظة', phone:'الموبايل', name:'الاسم', stock:'الكمية', min:'الحد الأدنى', fee:'السعر', done:'خلص', body:'النص', v:'القيمة', payment:'الدفع', total:'الإجمالي', lines:'المنتجات', deposit:'الديبوزت' };
 const fmt = v => v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'آه' : 'لأ') : typeof v === 'object' ? '…' : esc(String(v));
 function changed(o = {}, n = {}) { return Object.keys({ ...o, ...n }).filter(k => !['events','deliveredAt'].includes(k) && JSON.stringify(o[k]) !== JSON.stringify(n[k])); }
 function describe(r) {
@@ -843,6 +873,7 @@ function describe(r) {
   if (c === 'tickets') return r.action === 'insert' ? `طلب #${n.id} (${S.TICKET_TYPE[n.type]}) لـ <span class="en">${esc(n.orderNo)}</span>` : `طلب #${n.id}: ${S.TICKET[o.status]} ← ${S.TICKET[n.status]}`;
   if (c === 'batches') return r.action === 'insert' ? `دفعة #${n.id}: <span class="en">${esc(S.item(n.sku)?.name||n.sku)}</span> × ${n.qty}` : `دفعة #${n.id}: ${S.BATCH[o.status]} ← ${S.BATCH[n.status]}`;
   if (c === 'custNotes') return `ملاحظة على عميلة <span class="en">${esc(r.record_id)}</span>`;
+  if (c === 'vrobo') return `${n.v ? 'صنّف العميل' : 'شال العميل'} <span class="en">0${esc(r.record_id)}</span> ${n.v ? 'Vrobo' : 'من Vrobo'}`;
   if (c === 'followed') return `متابعة 14 يوم اتبعتت لـ <span class="en">${esc(r.record_id)}</span>`;
   if (c === 'moves') return `حركة مخزون <span class="en">${esc(S.item(n.sku)?.name||n.sku)}</span> ${n.delta > 0 ? '+' : ''}${n.delta}`;
   return `${r.action} ${esc(c)} ${esc(r.record_id)}`;
@@ -875,12 +906,12 @@ function finCalc(m) {
   delivered.forEach(o => { pack += +S.finCosts().pack || 0; o.lines.forEach(l => { cogs += unitCost(l.sku) * l.qty; if (l.sku === 'TRIO') pack += (+S.finCosts().triobox || 0) * l.qty; }); });
   const ship = shippedOs.reduce((s, o) => s + (zoneOf(o.gov)?.cost || 0), 0);
   const ret = returnedOs.reduce((s, o) => s + (zoneOf(o.gov)?.ret || 0), 0);
-  const codFee = Math.round(delivered.filter(o => o.payment === 'cod').reduce((s, o) => s + Math.max(0, o.total - 2000) * .01, 0));
+  const codFee = Math.round(delivered.filter(o => o.payment === 'cod').reduce((s, o) => s + Math.max(0, S.codOf(o) - 2000) * .01, 0));
   const exp = S.finList('fin_expenses').filter(e => inM(e.date)).reduce((s, e) => s + (+e.amount || 0), 0);
   const costs = Math.round(cogs + pack + ship + ret + codFee + exp);
   const pending = os.filter(o => o.status === 'delivered' && o.payment === 'cod' && !o.settled && o.delivery !== 'pickup');
   return { delivered, revenue: Math.round(revenue), cogs: Math.round(cogs), pack: Math.round(pack), ship, shipped: shippedOs.length, ret, returned: returnedOs.length, codFee, exp, costs,
-    net: Math.round(revenue - costs), pending, pendingCod: pending.reduce((s, o) => s + o.total, 0) };
+    net: Math.round(revenue - costs), pending, pendingCod: pending.reduce((s, o) => s + S.codOf(o), 0) };
 }
 const EXP_CATS = ['تصنيع', 'تغليف', 'إعلانات', 'شحن', 'اشتراكات', 'تصوير ومحتوى', 'أخرى'];
 function expenseForm() {
@@ -896,7 +927,7 @@ function expenseForm() {
 function settlementForm() {
   const pend = finCalc(finMonth).pending;
   openModal(`<form id="sf"><div class="m-head"><h3>تحويل من Bosta</h3><p></p></div><div class="m-body">
-    ${pend.length ? `<div class="card" style="max-height:260px;overflow:auto">${pend.map(o => `<label class="check"><input type="checkbox" class="so" value="${esc(o.no)}" data-t="${o.total}" checked><span class="en">${esc(o.no)}</span><span>${esc(o.name)}</span><span class="area">${egp(o.total)}</span></label>`).join('')}</div>` : empty('مفيش أوردرات مستنية تحويل')}
+    ${pend.length ? `<div class="card" style="max-height:260px;overflow:auto">${pend.map(o => `<label class="check"><input type="checkbox" class="so" value="${esc(o.no)}" data-t="${S.codOf(o)}" checked><span class="en">${esc(o.no)}</span><span>${esc(o.name)}</span><span class="area">${egp(S.codOf(o))}</span></label>`).join('')}</div>` : empty('مفيش أوردرات مستنية تحويل')}
     <div class="grid2"><div><label class="f">تاريخ التحويل</label><input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}"></div>
     <div><label class="f">المبلغ اللي وصل فعلًا</label><input name="amount" type="number" step="0.01" required class="num" id="samt"></div></div>
     <label class="f">ملاحظة</label><input name="note" placeholder="رقم التحويل أو أي فرق">
@@ -959,7 +990,7 @@ function renderBulk() {
   const common = list.map(o => S.nextFor(o)).reduce((a, n) => a.filter(s => n.includes(s)));
   const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && o.status === 'packing' && !o.tracking);
   const awbOK = S.cloud && list.every(o => o.tracking);
-  const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta') && !(s === 'confirmed' && list.some(o => o.status === 'editing')));   // edits are confirmed one by one
+  const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta') && !(s === 'confirmed' && list.some(o => ['editing', 'vrobo'].includes(o.status))));   // edits and deposits are confirmed one by one
   b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
     <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
@@ -987,7 +1018,7 @@ async function awbPdf(nos) {
 }
 async function bulkBosta(list, mode) {
   if (mode === 'bosta') {
-    const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + o.total, 0);
+    const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + S.codOf(o), 0);
     if (!await ask(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
     const ok = [], bad = [];
     for (const o of list) { toast(`${o.no}…`); try { await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }

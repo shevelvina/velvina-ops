@@ -117,9 +117,9 @@ td.end,th.end{text-align:left}
 .pill .dot{width:6px;height:6px}
 .pill.new{background:var(--pink-soft);color:#A8495E}
 .pill.confirmed,.pill.packing,.pill.editing{background:var(--warn-soft);color:var(--warn)}
-.pill.handed_to_bosta,.pill.in_transit,.pill.ready_pickup{background:rgba(74,42,49,.07);color:var(--ink)}
+.pill.handed_to_bosta,.pill.in_transit,.pill.ready_pickup,.pill.postponed{background:rgba(74,42,49,.07);color:var(--ink)}
 .pill.delivered,.pill.ok{background:var(--ok-soft);color:var(--ok)}
-.pill.cancelled,.pill.failed,.pill.returned,.pill.low{background:var(--bad-soft);color:var(--bad)}
+.pill.cancelled,.pill.failed,.pill.returned,.pill.low,.pill.vrobo{background:var(--bad-soft);color:var(--bad)}
 .tagx{font-size:11px;color:var(--text-3);border:1px solid var(--line-2);padding:1px 7px;border-radius:6px}
 
 /* stock bar */
