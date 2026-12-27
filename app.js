@@ -1,5 +1,5 @@
-import * as S from './store.js?v=39';
-import * as XL from './excel.js?v=39';
+import * as S from './store.js?v=40';
+import * as XL from './excel.js?v=40';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -488,15 +488,25 @@ function doStatus(no, to, extra = {}) {
   if (drawer.classList.contains('on') && curNo === no) { drawer.classList.add('swap'); openDrawer(no); requestAnimationFrame(() => drawer.classList.remove('swap')); dbody.querySelector('.d-head .pill')?.classList.add('pop'); }
   toast(`${no} ← ${S.STATUS[to]}`, { action: ['تراجع', () => { undo(); render(); if (drawer.classList.contains('on') && curNo === no) openDrawer(no); toast('اترجع زي ما كان'); }] });
 }
+// changes we asked the server for come back as live updates: don't announce them as somebody else's
+const own = new Map(), mine = no => own.set(no, Date.now());
+async function doReturn(no, reason) {
+  const o = S.data().orders.find(x => x.no === no), again = o.status === 'returned';
+  if (!again && !await ask(`${no} رجع فعلًا؟ ${reason === S.DAMAGED ? 'التالف مش هيرجع للرف.' : 'المنتجات والكارت والشنطة هيرجعوا للرف.'}${S.cloud ? ' والأوردر هيتقفل على Shopify.' : ''}`, { danger: true })) return;
+  if (!S.cloud) { try { doStatus(no, 'returned', { returnReason: reason }); } catch (err) { fail(err.message); } return; }
+  dbody.querySelectorAll('button').forEach(b => b.disabled = true); toast('بنسجّل المرتجع…'); mine(no);
+  try { const warn = await S.returnOrder(no, reason); render(); if (curNo === no) openDrawer(no); warn ? fail(`${no} اتسجل راجع · ${warn}`) : toast(again ? `${no} اتقفل على Shopify` : `${no} اتسجل راجع، واتقفل على Shopify`); }
+  catch (err) { if (curNo === no) openDrawer(no); fail(err.message); }
+}
 function cancelForm(no) {
-  openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3>${S.cloud ? '<p>هيتلغي هنا وعلى Shopify، والقطع هترجع للمخزون. الإلغاء على Shopify نهائي.</p>' : ''}</div>
-    <div class="m-body"><label class="f">السبب</label><select name="r">${CANCEL.map(r => `<option>${r}</option>`).join('')}</select></div>
+  openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3></div>
+    <div class="m-body">${S.cloud ? '<p class="note">هيتلغي هنا وعلى Shopify، والقطع هترجع للمخزون. مفيش تراجع.</p>' : ''}<label class="f">السبب</label><select name="r">${CANCEL.map(r => `<option>${r}</option>`).join('')}</select></div>
     <div class="m-foot"><button class="primary danger">إلغاء الأوردر</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
   $('#cx').onclick = () => modal.close();
   $('#cf').onsubmit = e => { e.preventDefault(); const r = e.target.r.value;
     if (!S.cloud) { modal.close(); try { doStatus(no, 'cancelled', { cancelReason: r }); } catch (err) { fail(err.message); } return; }
     const bs = e.target.querySelectorAll('button'); bs.forEach(b => b.disabled = true); bs[0].textContent = 'بيتلغي…';
-    S.cancelOrder(no, r).then(warn => { modal.close(); render(); if (curNo === no) openDrawer(no); toast(`${no} اتلغى هنا وعلى Shopify${warn ? ` · ${warn}` : ''}`); })
+    mine(no); S.cancelOrder(no, r).then(warn => { modal.close(); render(); if (curNo === no) openDrawer(no); toast(`${no} اتلغى هنا وعلى Shopify${warn ? ` · ${warn}` : ''}`); })
       .catch(err => { modal.close(); render(); fail(err.message); }); };
 }
 function openDrawer(no) {
@@ -519,6 +529,7 @@ function openDrawer(no) {
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
       ${short.length ? `<div class="card d-card note" style="color:var(--bad)">ناقص في المخزون: <span class="en">${short.map(x => `${esc(x.name)} ${x.have}/${x.need}`).join(' · ')}</span></div>` : ''}
+      ${o.shopOpen ? `<div class="card d-card note" style="color:var(--bad)"><p style="margin:0 0 10px">المرتجع اتسجل هنا، بس الأوردر لسه مفتوح على Shopify: ${esc(o.shopOpen)}</p><button class="small" id="d-shop">جرّب تقفله تاني</button></div>` : ''}
       ${o.shopCancelled && isOpen(o) ? '<div class="card d-card note" style="color:var(--bad)">الأوردر اتلغى من Shopify والشحنة لسه عند Bosta. كلّم Bosta ترجّعها.</div>' : ''}
       ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>اتأكد</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
@@ -540,7 +551,7 @@ function openDrawer(no) {
         ${o.tracking ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://bosta.co/tracking-shipment/?track_num=${encodeURIComponent(o.tracking)}">تتبّع ${esc(o.tracking)}</a>
           <button class="small" id="b-awb">البوليصة</button>${o.bostaState ? `<span class="tagx">Bosta ${o.bostaState}</span>` : ''}`
         : `<button class="primary small" id="b-create">اعمل شحنة Bosta</button>`}</div>` : ''}
-      ${next.includes('returned') ? `<label class="f">سبب المرتجع</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
+      ${next.includes('returned') ? `<label class="f">سبب المرتجع (التالف مش بيرجع للرف)</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
       <div class="d-sec"><h4>السجل</h4><div class="log">${o.events.slice().reverse().map(e => `<div><span>${time(e.at)}</span><span>${S.STATUS[e.to]}${e.note?` · ${esc(e.note)}`:''}</span></div>`).join('')}</div></div>
     </div>
     ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
@@ -562,6 +573,7 @@ function openDrawer(no) {
     catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
+  $('#d-shop') && ($('#d-shop').onclick = () => doReturn(no, o.returnReason));
   $('#d-drop') && ($('#d-drop').onclick = async () => { if (!await ask(`ترجّع ${no} زي ما كان قبل التعديل؟`)) return; S.dropEdit(no); render(); openDrawer(no); toast('اترجع زي ما كان'); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
@@ -580,7 +592,8 @@ function openDrawer(no) {
       catch (err) { all.forEach(x => x.disabled = false); fail(err.message); }
       return;
     }
-    try { doStatus(no, to, to==='returned' ? { returnReason: $('#rsn').value } : {}); }
+    if (to === 'returned') return doReturn(no, $('#rsn').value);
+    try { doStatus(no, to); }
     catch (err) { fail(err.message); }
   });
   drawer.classList.add('on'); scrim.classList.add('on'); drawer.setAttribute('aria-hidden','false');
@@ -705,8 +718,8 @@ function adjustForm(sku) {
 }
 
 function productForm() {
-  openModal(`<form id="np"><div class="m-head"><h3>منتج جديد</h3><p>هيتعمل على Shopify كمسودة. ضيف له الصور والوصف هناك، وبعدها انشره.</p></div>
-  <div class="m-body"><label class="f">اسم المنتج</label><input name="pname" required class="en">
+  openModal(`<form id="np"><div class="m-head"><h3>منتج جديد</h3></div>
+  <div class="m-body"><p class="note">هيتعمل على Shopify كمسودة. ضيف له الصور والوصف هناك، وبعدها انشره.</p><label class="f">اسم المنتج</label><input name="pname" required class="en">
     <div class="grid2"><div><label class="f">السعر (ج)</label><input name="price" type="number" min="1" step="any" required class="num"></div>
     <div><label class="f">الكمية اللي عندك</label><input name="stock" type="number" min="0" value="0" required class="num"></div>
     <div><label class="f">الحد الأدنى للتنبيه</label><input name="min" type="number" min="0" value="10" required class="num"></div></div></div>
@@ -947,10 +960,10 @@ function renderBulk() {
     if (to === 'pack') { printPacking(list); return; }
     if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
     if (['cancelled','failed','returned'].includes(to) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟`, { danger: true })) return;
-    if (to === 'cancelled' && S.cloud) {
+    if (['cancelled', 'returned'].includes(to) && S.cloud) {
       const bad = [], warns = []; let k = 0; b.querySelectorAll('button').forEach(x => x.disabled = true);
-      for (const o of list) { toast(`بنلغي ${++k} من ${list.length}…`); try { const w = await S.cancelOrder(o.no, 'أخرى'); if (w) warns.push(`${o.no}: ${w}`); } catch (err) { bad.push(`${o.no}: ${err.message}`); } }
-      picked.clear(); render(); const msg = [`${list.length - bad.length} اتلغوا`, ...bad, ...warns].join(' · '); bad.length || warns.length ? fail(msg) : toast(msg); return;
+      for (const o of list) { toast(`${++k} من ${list.length}…`); try { mine(o.no); const w = await (to === 'returned' ? S.returnOrder : S.cancelOrder)(o.no, 'أخرى'); if (w) warns.push(`${o.no}: ${w}`); } catch (err) { bad.push(`${o.no}: ${err.message}`); } }
+      picked.clear(); render(); const msg = [`${list.length - bad.length} ← ${S.STATUS[to]}`, ...bad, ...warns].join(' · '); bad.length || warns.length ? fail(msg) : toast(msg); return;
     }
     let n = 0; list.forEach(o => { try { S.setStatus(o.no, to, to==='returned'?{returnReason:'أخرى'}:{}); n++; } catch {} });
     picked.clear(); render(); toast(`${n} أوردر ← ${S.STATUS[to]}`);
@@ -1223,6 +1236,7 @@ function boot() {
     loadTeam();
     S.onRemote(ev => {
       if (ev.error) return fail(ev.error);
+      if (ev.collection === 'orders' && Date.now() - (own.get(ev.id) || 0) < 15000) { if (!modal.open && !drawer.classList.contains('on')) render(); return; }
       if (ev.collection === 'orders' && curNo && ev.id === curNo && !modal.open) {
         if (document.activeElement?.closest('#drawer') && document.activeElement.matches('input,select,textarea')) { fail('الأوردر ده اتعدّل من حد تاني دلوقتي'); return; }
         openDrawer(curNo); toast('الأوردر اتحدّث من حد تاني'); return; }

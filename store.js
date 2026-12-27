@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=39';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=40';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -81,6 +81,7 @@ export const CHANNELS = { facebook:'فيسبوك', instagram:'انستجرام',
 export const SOURCE = { site:'سايت', ...CHANNELS, excel:'إكسيل · رسايل' };   // excel: imports made before the sheet had a source column
 export const sourceOf = o => SOURCE[o.via] ? o.via : o.source === 'whatsapp' ? 'whatsapp' : 'site';
 export const sourceName = o => SOURCE[sourceOf(o)];
+export const DAMAGED = 'منتج تالف';   // comes back, but not to the shelf
 export const RETURN_REASONS = ['رفض الاستلام','مش بيرد','عنوان غلط','العميلة لغت','منتج تالف','أخرى'];
 export const govs = GOVS;
 
@@ -155,8 +156,8 @@ export function setStatus(no, to, extra = {}) {
     for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);
   // stock leaves when packing starts; comes back only when the parcel is physically back
   if (to === 'packing') for (const [s,q] of Object.entries(consumption(o.lines))) move(s, -q, 'order', no);
-  if (to === 'returned' && ['failed','delivered'].includes(o.status))
-    for (const [s,q] of Object.entries(consumption(o.lines))) if (item(s).kind === 'product') move(s, q, 'return', no);
+  if (to === 'returned' && ['failed','delivered'].includes(o.status) && extra.returnReason !== DAMAGED)
+    for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);   // with its card and bag
   if (to === 'delivered') { o.deliveredAt = new Date().toISOString(); if (o.payment === 'cod') o.paid = true; }
   Object.assign(o, extra);
   o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || extra.cancelReason || '' });
@@ -164,9 +165,11 @@ export function setStatus(no, to, extra = {}) {
 }
 
 // cancel in Shopify and here together; if Shopify refuses, nothing changes
-export async function cancelOrder(no, reason) {
-  if (!cloud) { setStatus(no, 'cancelled', { cancelReason: reason }); return ''; }
-  const { data, error } = await sb.functions.invoke('shopify-create', { body: { action: 'cancel', no, reason } });
+export const cancelOrder = async (no, reason) => cloud ? close('cancel', no, reason) : (setStatus(no, 'cancelled', { cancelReason: reason }), '');
+// back from the courier or the customer: shelf here, then the Shopify order is closed. Calling it again retries only Shopify
+export const returnOrder = async (no, reason) => cloud ? close('return', no, reason) : (setStatus(no, 'returned', { returnReason: reason }), '');
+async function close(action, no, reason) {
+  const { data, error } = await sb.functions.invoke('shopify-create', { body: { action, no, reason } });
   let m = data?.error || '';
   if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
   if (m) throw new Error(m);
