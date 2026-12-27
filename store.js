@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=37';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=38';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -64,17 +64,17 @@ export const save = () => {
 export const data = () => db;
 
 export const STATUS = {
-  new:'جديد', confirmed:'اتأكد', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
+  new:'جديد', confirmed:'اتأكد', editing:'بيتعدل', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
   in_transit:'في الطريق', ready_pickup:'جاهز للاستلام', delivered:'اتسلم', cancelled:'اتلغى', failed:'فشل التوصيل', returned:'راجع',
 };
 export const NEXT = {
-  new:['confirmed','cancelled'], confirmed:['packing','cancelled'], packing:['handed_to_bosta'],
+  new:['confirmed','editing','cancelled'], confirmed:['packing','editing','cancelled'], editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing'],
   handed_to_bosta:['in_transit','failed'], in_transit:['delivered','failed'],
   failed:['returned','in_transit'], delivered:['returned'], cancelled:[], returned:[],
 };
 // pickup orders skip Bosta: packing → ready → handed over in person
-const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup'], ready_pickup:['delivered','cancelled'], delivered:['returned'] };
-export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status];
+const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup','editing'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => s !== 'editing' || !o.tracking);
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
 // where the order came from. Excel imports keep source 'whatsapp' (message order) and carry the real channel in `via`
 export const CHANNELS = { facebook:'فيسبوك', instagram:'انستجرام', whatsapp:'واتساب', tiktok:'تيك توك' };
@@ -148,7 +148,8 @@ export async function createOrder({ source, via = '', delivery = 'bosta', name, 
 
 export function setStatus(no, to, extra = {}) {
   const o = db.orders.find(o => o.no === no);
-  if (!nextFor(o).includes(to)) throw new Error('انتقال غير مسموح');
+  if (!nextFor(o).includes(to) || to === 'editing' || (o.status === 'editing' && to !== 'cancelled')) throw new Error('انتقال غير مسموح');   // edits go through startEdit / finishEdit
+  if (o.status === 'editing') { Object.assign(o, o.editFrom); delete o.editFrom; }
   // packed pickup order that never got collected: everything goes back on the shelf
   if (to === 'cancelled' && o.status === 'ready_pickup')
     for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);
@@ -189,27 +190,56 @@ export function shortages(no) {
 // units held by open orders that haven't been packed yet (new / confirmed)
 export function reserved() {
   const out = {};
-  for (const o of db.orders) if (['new', 'confirmed'].includes(o.status))
-    for (const [sku, q] of Object.entries(consumption(o.lines))) if (item(sku).kind === 'product') out[sku] = (out[sku] || 0) + q;
+  for (const o of db.orders) if (['new', 'confirmed', 'editing'].includes(o.status))
+    for (const [sku, q] of Object.entries(consumption(o.editFrom?.lines || o.lines))) if (item(sku).kind === 'product') out[sku] = (out[sku] || 0) + q;
   return out;
 }
 
 // edit an order until it's handed to the courier
+// ---- editing: the order moves to 'editing' (keeping a copy of what it was), gets changed, then goes back to 'confirmed'.
+// Until then Shopify and the reserved stock stay as they were; confirming sends the change to both.
 export const EDITABLE = ['new', 'confirmed', 'packing', 'ready_pickup'];
-export function editOrder(no, { delivery, name, phone, gov, address, payment, lines, notes }) {
+const EDIT_KEYS = ['delivery', 'name', 'phone', 'gov', 'address', 'payment', 'paid', 'notes', 'lines', 'subtotal', 'fee', 'total'];
+export const canEdit = o => EDITABLE.includes(o.status) && !o.tracking;
+export function startEdit(no) {
   const o = db.orders.find(x => x.no === no);
-  if (!EDITABLE.includes(o.status)) throw new Error('الأوردر اتشحن، مينفعش يتعدّل');
-  const packed = ['packing', 'ready_pickup'].includes(o.status);
-  if (packed) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, q, 'manual', `${no} تعديل`);
-  const subtotal = lines.reduce((t, l) => t + item(l.sku).price * l.qty, 0);
-  const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
+  if (!canEdit(o)) throw new Error('الأوردر اتشحن، مينفعش يتعدّل');
+  if (['packing', 'ready_pickup'].includes(o.status)) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, q, 'manual', `${no} تعديل`);   // back on the shelf; packing takes it again
+  o.editFrom = JSON.parse(JSON.stringify(Object.fromEntries(EDIT_KEYS.map(k => [k, o[k] ?? '']))));
+  o.events.push({ from: o.status, to: 'editing', at: new Date().toISOString() });
+  o.status = 'editing'; save();
+}
+export function editOrder(no, { delivery, name, phone, gov, address, payment, lines, notes }) {
+  const o = db.orders.find(x => x.no === no), was = o.editFrom;
+  if (o.status !== 'editing' || !was) throw new Error('حوّل الأوردر لـ "بيتعدل" الأول');
+  if (!lines.length) throw new Error('الأوردر لازم يكون فيه منتج');
+  const sum = ls => ls.reduce((t, l) => t + l.price * l.qty, 0), old = Object.fromEntries(was.lines.map(l => [l.sku, l.price]));
+  lines = lines.map(l => ({ ...l, price: old[l.sku] ?? item(l.sku).price }));                      // what was ordered keeps its price
+  const subtotal = Math.max(0, sum(lines) - Math.max(0, sum(was.lines) - was.subtotal));            // and the order its discount
+  const feeFor = (d, s, g) => d === 'pickup' ? 0 : shippingFee(s, g), before = feeFor(was.delivery, was.subtotal, was.gov), after = feeFor(delivery, subtotal, gov);
+  const fee = before === after ? was.fee : after;
   Object.assign(o, { delivery, name, phone, payment, notes: notes || '',
     gov: delivery === 'pickup' ? '—' : gov, address: delivery === 'pickup' ? 'استلام من عندنا' : address,
-    lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal, fee, total: subtotal + fee,
-    paid: payment === 'xpay' ? true : o.paid && o.payment === payment });
-  if (packed) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, -q, 'order', `${no} تعديل`);
-  o.events.push({ from: o.status, to: o.status, at: new Date().toISOString(), note: 'اتعدّل' });
+    lines, subtotal, fee, total: subtotal + fee, paid: payment === 'xpay' ? true : was.payment === payment && !!was.paid });
   save();
+}
+export async function finishEdit(no) {
+  const o = db.orders.find(x => x.no === no);
+  if (o.status !== 'editing') throw new Error('الأوردر مش في حالة تعديل');
+  if (cloud) {
+    const { data, error } = await sb.functions.invoke('shopify-create', { body: { action: 'edit', no, order: Object.fromEntries(EDIT_KEYS.map(k => [k, o[k]])) } });
+    let m = data?.error || '';
+    if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
+    if (m) throw new Error(/order_?edits|access denied/i.test(m) ? 'Shopify محتاج صلاحية write_order_edits لتطبيق Velvina Ops' : m);
+    applyRecord({ collection: 'orders', id: no, data: data.order }); return data.warn || '';
+  }
+  delete o.editFrom; o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), note: 'اتعدّل' }); o.status = 'confirmed'; save(); return '';
+}
+// changed their mind: everything goes back to how it was before the edit
+export function dropEdit(no) {
+  const o = db.orders.find(x => x.no === no); if (o.status !== 'editing') return;
+  Object.assign(o, o.editFrom); delete o.editFrom;
+  o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), note: 'من غير تعديل' }); o.status = 'confirmed'; save();
 }
 
 // name, price and stock are kept in step with Shopify, both ways, by the shopify-stock function

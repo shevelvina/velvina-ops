@@ -1,5 +1,5 @@
-import * as S from './store.js?v=37';
-import * as XL from './excel.js?v=37';
+import * as S from './store.js?v=38';
+import * as XL from './excel.js?v=38';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -159,7 +159,7 @@ const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
   const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
+  const tabs = [['open','المفتوحة',all.filter(isOpen)],['new','جديد'],['confirmed','اتأكد'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
     .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
   if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
@@ -187,6 +187,7 @@ const views = {
       <div class="head"><div><h1 class="ar">${greet}</h1><p>${new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
       ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span></h2>
       ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
+      ${sees(['confirm','support']) && o.some(x => x.status === 'editing') ? `<h2>مستنية تعديل <span class="n">${o.filter(x => x.status === 'editing').length}</span></h2>${ordersTable(o.filter(x => x.status === 'editing'))}` : ''}
       ${sees(['fulfil']) ? `<h2>للتجهيز <span class="n">${toPack.length}</span>${toPack.length?'<span class="grow"></span><button class="small ghost" id="pack-all">طباعة قايمة التجهيز</button>':''}</h2>${ordersTable(toPack, { emptyT:'مفيش حاجة للتجهيز' })}` : ''}
       ${sees(['confirm','support']) && failed.length ? `<h2>فشل التوصيل <span class="n">${failed.length}</span></h2>${ordersTable(failed)}` : ''}
       ${sees(['fulfil','support']) && ready.length ? `<h2>جاهز ومستني العميلة تيجي <span class="n">${ready.length}</span></h2>${ordersTable(ready)}` : ''}
@@ -504,7 +505,7 @@ function openDrawer(no) {
   const viaBosta = S.cloud && !pickup;
   if (viaBosta) next.splice(0, next.length, ...next.filter(s => s !== 'handed_to_bosta'));
   const short = ['new','confirmed'].includes(o.status) ? S.shortages(no) : [];
-  const primary = next.find(s => !['cancelled','failed','returned'].includes(s));
+  const primary = next.find(s => !['cancelled','failed','returned','editing'].includes(s));
   const secondary = next.filter(s => s !== primary);
   dbody.innerHTML = `
     <div class="d-head">
@@ -514,6 +515,7 @@ function openDrawer(no) {
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
       ${short.length ? `<div class="card d-card note" style="color:var(--bad)">ناقص في المخزون: <span class="en">${short.map(x => `${esc(x.name)} ${x.have}/${x.need}`).join(' · ')}</span></div>` : ''}
+      ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>اتأكد</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
         <div class="who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
           <a class="btn small" style="margin-inline-start:auto;text-decoration:none" href="tel:${esc(o.phone.replace(/[^\d+]/g,''))}">اتصال</a>
@@ -521,7 +523,7 @@ function openDrawer(no) {
         <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select>
         <dl class="kv">${pickup ? '<dt>الاستلام</dt><dd>من عندنا</dd>' : `<dt>المحافظة</dt><dd>${esc(o.gov)}</dd><dt>العنوان</dt><dd>${esc(o.address)}</dd>`}
         ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl></div></div>
-      <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.EDITABLE.includes(o.status)?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
+      <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span>${egp(l.price*l.qty)}</div>`).join('')}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         <div class="tot"><span>الإجمالي</span>${egp(o.total)}</div></div></div>
@@ -554,7 +556,8 @@ function openDrawer(no) {
     try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
     catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-pack').onclick = () => printPacking([o]);
-  $('#d-edit') && ($('#d-edit').onclick = () => { persist(); hideDrawer(); orderForm(o.source, o); });
+  $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
+  $('#d-drop') && ($('#d-drop').onclick = async () => { if (!await ask(`ترجّع ${no} زي ما كان قبل التعديل؟`)) return; S.dropEdit(no); render(); openDrawer(no); toast('اترجع زي ما كان'); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
   $('#dx').onclick = () => { persist(); hideDrawer(); };
@@ -565,6 +568,13 @@ function openDrawer(no) {
     if (to === 'packing' && S.shortages(no).length && !await ask('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
     if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !await ask('مفيش رقم شحنة. تكمّل؟')) return;
     if (to === 'cancelled') return cancelForm(no);
+    if (to === 'editing') { try { S.startEdit(no); render(); openDrawer(no); toast(`${no} ← ${S.STATUS.editing}`); } catch (err) { fail(err.message); } return; }
+    if (o.status === 'editing') {
+      const all = dbody.querySelectorAll('button'); all.forEach(x => x.disabled = true); toast('بنعدّل الأوردر على Shopify…');
+      try { const warn = await S.finishEdit(no); render(); if (curNo === no) openDrawer(no); toast(`${no} اتعدّل واتأكد${warn ? ` · ${warn}` : ''}`); }
+      catch (err) { all.forEach(x => x.disabled = false); fail(err.message); }
+      return;
+    }
     try { doStatus(no, to, to==='returned' ? { returnReason: $('#rsn').value } : {}); }
     catch (err) { fail(err.message); }
   });
@@ -630,7 +640,7 @@ function orderForm(source, edit = null) {
   $('#addline').onclick = () => { $('#lines').insertAdjacentHTML('beforeend', lrow); sum(); };
   $('#cx').onclick = () => modal.close();
   f.onsubmit = e => { e.preventDefault(); const pickup = f.delivery.value === 'pickup';
-    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتعدّل ${edit.no}`); openDrawer(edit.no); } catch (err) { fail(err.message); } return; }
+    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتحفظ. دوس "اتأكد" عشان يوصل Shopify`); openDrawer(edit.no); } catch (err) { fail(err.message); } return; }
     const btn = f.querySelector('button.primary'); btn.disabled = true;
     S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() })
       .then(o => { closeModal(); toast(`اتسجل ${o.no}`); }).catch(err => { btn.disabled = false; fail(err.message); }); };
@@ -921,7 +931,7 @@ function renderBulk() {
   const common = list.map(o => S.nextFor(o)).reduce((a, n) => a.filter(s => n.includes(s)));
   const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && o.status === 'packing' && !o.tracking);
   const awbOK = S.cloud && list.every(o => o.tracking);
-  const shown = S.cloud ? common.filter(s => s !== 'handed_to_bosta') : common;
+  const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta') && !(s === 'confirmed' && list.some(o => o.status === 'editing')));   // edits are confirmed one by one
   b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
     <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
