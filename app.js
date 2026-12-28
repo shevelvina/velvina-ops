@@ -1,5 +1,5 @@
-import * as S from './store.js?v=48';
-import * as XL from './excel.js?v=48';
+import * as S from './store.js?v=49';
+import * as XL from './excel.js?v=49';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -172,7 +172,7 @@ const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
   const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['archive','الأرشيف',all.filter(S.isArchived)],['all','الكل',all]]
+  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['awb','بوليصة'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['archive','الأرشيف',all.filter(S.isArchived)],['all','الكل',all]]
     .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k && !S.isArchived(o))]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
   if (codes) { const { found } = codeSearch(); rows = rows.filter(o => found.has(o.no)); }
@@ -190,7 +190,7 @@ const views = {
     const d = S.data(), o = d.orders;
     const oldest = (a, b) => new Date(a.createdAt) - new Date(b.createdAt);
     const unconfirmed = o.filter(x => x.status === 'new').sort(oldest);
-    const toPack = o.filter(x => ['confirmed','packing'].includes(x.status));
+    const toPack = o.filter(x => ['confirmed','awb','packing'].includes(x.status));
     const ready = o.filter(x => x.status === 'ready_pickup');
     const failed = o.filter(x => x.status === 'failed');
     const late = o.filter(x => ['handed_to_bosta','in_transit'].includes(x.status) && days(x.events.at(-1).at) > 4);
@@ -507,8 +507,8 @@ const views = {
 };
 
 // ---------- order drawer ----------
-const FLOW = { bosta:['new','confirmed','packing','handed_to_bosta','in_transit','delivered'], pickup:['new','confirmed','packing','ready_pickup','delivered'] };
-const SHORT = { new:'جديد', confirmed:'اتأكد', packing:'تجهيز', handed_to_bosta:'Bosta', in_transit:'في الطريق', ready_pickup:'جاهز', delivered:'اتسلم' };
+const FLOW = { bosta:['new','confirmed','awb','packing','handed_to_bosta','in_transit','delivered'], pickup:['new','confirmed','packing','ready_pickup','delivered'] };
+const SHORT = { new:'جديد', confirmed:'اتأكد', awb:'بوليصة', packing:'تجهيز', handed_to_bosta:'Bosta', in_transit:'في الطريق', ready_pickup:'جاهز', delivered:'اتسلم' };
 
 let curNo = null;
 const CANCEL = ['العميلة لغت', 'مش بترد', 'رقم أو عنوان غلط', 'أوردر مكرر', 'مفيش مخزون', 'أخرى'];
@@ -565,8 +565,8 @@ function openDrawer(no) {
   const wa = `https://wa.me/${o.phone.replace(/\D/g,'').replace(/^0/,'20')}`;
   loadTeam();
   const viaBosta = S.cloud && !pickup;
-  if (viaBosta) next.splice(0, next.length, ...next.filter(s => s !== 'handed_to_bosta'));
-  const short = ['new','confirmed','postponed'].includes(o.status) ? S.shortages(no) : [];
+  if (viaBosta && !o.tracking) next.splice(0, next.length, ...next.filter(s => s !== 'handed_to_bosta'));
+  const short = ['new','confirmed','awb','postponed'].includes(o.status) ? S.shortages(no) : [];
   const primary = next.find(s => !['cancelled','failed','returned','editing'].includes(s));
   const secondary = next.filter(s => s !== primary);
   const ship = ['handed_to_bosta','in_transit','failed','delivered'].includes(o.status) ? S.shopShip(no) : null;
@@ -602,18 +602,19 @@ function openDrawer(no) {
         <div><label class="f">المسؤول</label>${TEAM.length ? `<select id="asg"><option value="">—</option>${[...new Set([...TEAM.map(m => m.name), o.assignee].filter(Boolean))].map(n => `<option ${n === o.assignee ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input id="asg" value="${esc(o.assignee)}" placeholder="اسم الشخص">`}</div>
         ${pickup ? '' : `<div><label class="f">رقم شحنة Bosta</label><input id="trk" class="en" value="${esc(o.tracking)}" placeholder="—"></div>`}
       </div>
-      ${viaBosta && (o.status === 'packing' || o.tracking) ? `<div class="bosta-row">
+      ${viaBosta && (['awb','packing'].includes(o.status) || o.tracking) ? `<div class="bosta-row">
         ${o.tracking ? `<a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="https://bosta.co/tracking-shipment/?track_num=${encodeURIComponent(o.tracking)}">تتبّع ${esc(o.tracking)}</a>
           <button class="small" id="b-awb">البوليصة</button>${o.bostaState ? `<span class="tagx">Bosta ${o.bostaState}</span>` : ''}`
-        : `<button class="primary small" id="b-create">اعمل شحنة Bosta</button>`}</div>` : ''}
+        : `<button class="primary small" id="b-create">اعمل البوليصة واطبعها</button>`}</div>${o.tracking && ['awb','packing'].includes(o.status) ? '<p class="note" style="margin:8px 0 0">عشان تعدّل الأوردر أو تلغيه: الغي الشحنة من Bosta، وبعدها امسح رقمها من هنا.</p>' : ''}` : ''}
       ${next.includes('returned') ? `<label class="f">سبب المرتجع (التالف مش بيرجع للرف)</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
       <div class="d-sec"><h4>السجل</h4><div class="log">${o.events.slice().reverse().map(e => `<div><span>${time(e.at)}</span><span>${S.STATUS[e.to]}${e.note?` · ${esc(e.note)}`:''}</span></div>`).join('')}</div></div>
     </div>
     ${next.length || S.canArchive(o) || S.isArchived(o) ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${o.status === 'vrobo' && !o.paid ? 'الديبوزت وصل' : S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
       ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}${S.canArchive(o) || S.isArchived(o) ? `<button id="d-arch">${S.isArchived(o) ? 'رجّعه من الأرشيف' : 'انقله للأرشيف'}</button>` : ''}</div>` : ''}`;
-  const persist = () => { const p = { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) };
+  const persist = () => { const p = { assignee: $('#asg').value.trim(), ...($('#trk') && $('#trk').value !== $('#trk').defaultValue ? { tracking: $('#trk').value.trim() } : {}) };   // only a number typed here: never wipe one that arrived meanwhile
     if (Object.keys(p).some(k => (o[k] || '') !== p[k])) { S.updateOrder(no, p); toast('اتحفظ'); } };
-  ['#asg','#trk'].forEach(id => $(id) && ($(id).onchange = persist));
+  $('#asg').onchange = persist;
+  $('#trk') && ($('#trk').onchange = () => { persist(); if (['awb','packing'].includes(o.status)) openDrawer(no); });   // the number decides which steps are open
   const printAwb = async () => {
     toast('بنجيب البوليصة…');
     const { pdf } = await S.bostaCall('awb', no);
@@ -624,7 +625,7 @@ function openDrawer(no) {
   $('#b-create') && ($('#b-create').onclick = async e => {
     if (!await ask(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid && S.codOf(o) ? ` المندوب هيحصّل ${S.codOf(o)} ج.` : ''}`)) return;
     e.target.disabled = true; persist();
-    try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
+    try { mine(no); const r = await S.bostaCall('create', no); if (curNo === no) openDrawer(no); toast(`اتعملت البوليصة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
     catch (err) { fail(err.message); e.target.disabled = false; } });
   $('#d-arch') && ($('#d-arch').onclick = () => { persist(); hideDrawer(); archive([no], !S.isArchived(o)); });
   $('#d-pack').onclick = () => printPacking([o]);
@@ -1120,9 +1121,9 @@ function renderBulk() {
   const b = $('#bulk'), list = S.data().orders.filter(o => picked.has(o.no));
   if (!list.length) { b.classList.remove('on'); return; }
   const common = list.map(o => S.nextFor(o)).reduce((a, n) => a.filter(s => n.includes(s)));
-  const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && o.status === 'packing' && !o.tracking);
+  const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && ['awb','packing'].includes(o.status) && !o.tracking);
   const awbOK = S.cloud && list.every(o => o.tracking);
-  const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta') && !(s === 'confirmed' && list.some(o => ['editing', 'vrobo'].includes(o.status))));   // edits and deposits are confirmed one by one
+  const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta' && list.some(o => !o.tracking)) && !(s === 'confirmed' && list.some(o => ['editing', 'vrobo'].includes(o.status))));   // edits and deposits are confirmed one by one
   b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
     <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
     ${list.every(S.canArchive)?'<button class="small" data-bulk="archive">انقل للأرشيف</button>':''}${list.every(S.isArchived)?'<button class="small" data-bulk="unarchive">رجّع من الأرشيف</button>':''}
@@ -1155,7 +1156,7 @@ async function bulkBosta(list, mode) {
     const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + S.codOf(o), 0);
     if (!await ask(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
     const ok = [], bad = [];
-    for (const o of list) { toast(`${o.no}…`); try { await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }
+    for (const o of list) { toast(`${o.no}…`); try { mine(o.no); await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }
     picked.clear(); render(); toast(`${ok.length} شحنة اتعملت${bad.length ? ` · ${bad.length} فشلت` : ''}`);
     if (bad.length) fail(bad.join(' · '));
     if (ok.length) setTimeout(() => awbPdf(ok).catch(e => fail(e.message)), 1500);
@@ -1304,7 +1305,7 @@ function bind() {
   $('#new-prod') && ($('#new-prod').onclick = productForm);
   $('#new-batch') && ($('#new-batch').onclick = batchForm);
   view.querySelectorAll('.new-wa').forEach(b => b.onclick = () => orderForm('whatsapp'));
-  $('#pack-all') && ($('#pack-all').onclick = () => printPacking(S.data().orders.filter(x => ['confirmed','packing'].includes(x.status))));
+  $('#pack-all') && ($('#pack-all').onclick = () => printPacking(S.data().orders.filter(x => ['confirmed','awb','packing'].includes(x.status))));
   $('#export') && ($('#export').onclick = () => { const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([S.exportJSON()], {type:'application/json'})); a.download = 'velvina-ops-backup.json'; a.click(); });
   view.querySelectorAll('tr.cust').forEach(r => r.onclick = () => openCustomer(r.dataset.key));

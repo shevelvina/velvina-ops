@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=48';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=49';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -64,20 +64,21 @@ export const save = () => {
 export const data = () => db;
 
 export const STATUS = {
-  new:'جديد', confirmed:'اتأكد', postponed:'مؤجل', vrobo:'Vrobo', editing:'بيتعدل', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
+  new:'جديد', confirmed:'اتأكد', postponed:'مؤجل', vrobo:'Vrobo', editing:'بيتعدل', awb:'بوليصة', packing:'بيتجهز', handed_to_bosta:'اتسلم لـ Bosta',
   in_transit:'في الطريق', ready_pickup:'جاهز للاستلام', delivered:'اتسلم', cancelled:'اتلغى', failed:'فشل التوصيل', returned:'راجع',
 };
 export const NEXT = {
-  new:['confirmed','postponed','vrobo','editing','cancelled'], confirmed:['packing','postponed','vrobo','editing','cancelled'],
+  new:['confirmed','postponed','vrobo','editing','cancelled'], confirmed:['awb','postponed','vrobo','editing','cancelled'],
+  awb:['packing','postponed','vrobo','editing','cancelled'],   // the Bosta label is made and printed first; units stay reserved until packing
   postponed:['confirmed','vrobo','editing','cancelled'],   // the customer wants it later: units stay reserved, nothing is packed
   vrobo:['confirmed','cancelled'],                         // nothing is prepared before a deposit is in
   editing:['confirmed','cancelled'], packing:['handed_to_bosta','editing','cancelled'],
   handed_to_bosta:['in_transit','failed'], in_transit:['delivered','failed'],
   failed:['returned','in_transit'], delivered:['returned'], cancelled:[], returned:[],
 };
-// pickup orders skip Bosta: packing → ready → handed over in person
-const NEXT_PICKUP = { ...NEXT, packing:['ready_pickup','editing','cancelled'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
-export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => ['editing', 'cancelled'].includes(s) ? !o.tracking : s !== 'vrobo' || !(o.deposit || o.paid));
+// pickup orders have no label and skip Bosta: confirmed → packing → ready → handed over in person
+const NEXT_PICKUP = { ...NEXT, confirmed:['packing','postponed','vrobo','editing','cancelled'], packing:['ready_pickup','editing','cancelled'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => ['editing', 'cancelled'].includes(s) || (o.status === 'awb' && s !== 'packing') ? !o.tracking : s !== 'vrobo' || !(o.deposit || o.paid));
 // what the courier (or we, at pickup) still has to collect: the total less the deposit
 export const codOf = o => Math.max(0, Number(o.total || 0) - (Number(o.deposit) || 0));
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
@@ -272,10 +273,10 @@ export function shortages(no) {
     .filter(x => x.have < x.need);
 }
 
-// units held by open orders that haven't been packed yet (new / confirmed / postponed / vrobo)
+// units held by open orders that haven't been packed yet (new / confirmed / awb / postponed / vrobo)
 export function reserved() {
   const out = {};
-  for (const o of db.orders) if (['new', 'confirmed', 'postponed', 'vrobo', 'editing'].includes(o.status))
+  for (const o of db.orders) if (['new', 'confirmed', 'awb', 'postponed', 'vrobo', 'editing'].includes(o.status))
     for (const [sku, q] of Object.entries(consumption(o.editFrom?.lines || o.lines))) if (item(sku).kind === 'product') out[sku] = (out[sku] || 0) + q;
   return out;
 }
@@ -283,7 +284,7 @@ export function reserved() {
 // edit an order until it's handed to the courier
 // ---- editing: the order moves to 'editing' (keeping a copy of what it was), gets changed, then goes back to 'confirmed'.
 // Until then Shopify and the reserved stock stay as they were; confirming sends the change to both.
-export const EDITABLE = ['new', 'confirmed', 'postponed', 'packing', 'ready_pickup'];
+export const EDITABLE = ['new', 'confirmed', 'awb', 'postponed', 'packing', 'ready_pickup'];
 const EDIT_KEYS = ['delivery', 'name', 'phone', 'gov', 'address', 'payment', 'paid', 'notes', 'lines', 'subtotal', 'fee', 'total', 'discountTitle'];
 export const canEdit = o => EDITABLE.includes(o.status) && !o.tracking;
 export function startEdit(no) {
@@ -406,7 +407,7 @@ export const normPhone = p => String(p || '').replace(/\D/g, '').replace(/^20/, 
 // shopify-create and shopify-orders read the same list, to send new orders there by themselves.
 export const phoneKey = p => { const k = String(p || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').slice(-10); return k.length === 10 ? k : ''; };
 export const isVrobo = phone => !!db.vrobo?.[phoneKey(phone)];
-const vroboMoves = (phone, on) => db.orders.filter(o => phoneKey(o.phone) === phoneKey(phone) && (on ? ['new', 'confirmed', 'postponed'].includes(o.status) && !o.paid && !o.deposit : o.status === 'vrobo'));
+const vroboMoves = (phone, on) => db.orders.filter(o => phoneKey(o.phone) === phoneKey(phone) && (on ? ['new', 'confirmed', 'awb', 'postponed'].includes(o.status) && !o.tracking && !o.paid && !o.deposit : o.status === 'vrobo'));
 export const vroboCount = (phone, on) => vroboMoves(phone, on).length;
 export function setVrobo(phone, on) {
   const k = phoneKey(phone); if (!k) throw new Error('رقم الموبايل مش مظبوط');
@@ -626,6 +627,7 @@ export async function bostaCall(action, no, extra = {}) {
   const { data, error } = await sb.functions.invoke('bosta', { body: { action, no, ...extra } });
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} throw new Error(m); }
   if (data?.error) throw new Error(data.error);
+  if (data?.order) applyRecord({ collection: 'orders', id: no, data: data.order });   // the number is on the order at once, without waiting for the live update
   return data;
 }
 
