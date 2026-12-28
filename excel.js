@@ -1,6 +1,6 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=43';
+import * as S from './store.js?v=44';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
 const products = () => S.sellable();
@@ -126,4 +126,28 @@ export async function readOrders(file) {
       gov: pickup ? '' : gov, address: pickup ? '' : address, payment: IS_PAID.includes(pay) ? 'xpay' : 'cod', notes: get(H.notes), lines } });
   });
   return out;
+}
+
+// ---------- searching by codes: order numbers or Bosta tracking numbers ----------
+export const codeKey = v => latin(v).toUpperCase().replace(/[^0-9A-Z]/g, '');   // "#1016", " 1016" and ١٠١٦ are the same code
+export function codeIndex(orders) {
+  const m = new Map();
+  for (const o of orders) { m.set(codeKey(o.no), o); if (o.tracking) m.set(codeKey(o.tracking), o); }
+  return m;
+}
+const isCode = v => /\d/.test(latin(v)) && codeKey(v).length > 0;
+export const parseCodes = text => String(text).split(/[\s,،;؛|]+/).filter(isCode).map(c => [c]);
+const CODE_HEADS = [H.no, H.tracking, 'رقم الاوردر', 'رقم الطلب', 'كود الاوردر', 'كود بوسطة', 'tracking number', 'tracking no', 'tracking', 'awb', 'order', 'order number', 'order no', 'order id', 'business reference'].map(norm);
+// → one entry per row: the codes that may name its order. Uses the columns titled as codes, otherwise the column that matches our orders best,
+// so that prices, quantities and phones in the same sheet are not taken for order numbers.
+export async function readCodes(file) {
+  const X = await lib(), wb = X.read(await file.arrayBuffer());
+  const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', blankrows: false });
+  const known = codeIndex(S.data().orders), width = Math.max(0, ...aoa.map(r => r.length)), cols = [...Array(width).keys()];
+  const top = aoa.slice(0, 10).findIndex(r => r.some(c => CODE_HEADS.includes(norm(c)))), body = top < 0 ? aoa : aoa.slice(top + 1);
+  const hits = c => body.filter(r => known.has(codeKey(r[c] ?? ''))).length, titled = top < 0 ? [] : cols.filter(c => CODE_HEADS.includes(norm(aoa[top][c] ?? '')));
+  let use = titled.filter(hits);
+  if (!use.length) { const best = cols.reduce((b, c) => hits(c) > hits(b) ? c : b, 0); use = width && hits(best) ? [best] : titled.length ? titled : width === 1 ? [0] : []; }
+  if (!use.length) throw new Error('مالقيناش في الشيت عمود فيه أرقام أوردرات أو أرقام شحنات Bosta من اللي عندنا.');
+  return body.map(r => use.map(c => String(r[c] ?? '').trim()).filter(isCode)).filter(r => r.length);
 }

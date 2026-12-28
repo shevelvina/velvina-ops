@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=43';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=44';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -207,6 +207,16 @@ export function setStatusUndoable(no, to, extra = {}) {
 
 // WhatsApp automation switch (read by the wa-bridge function). "since" keeps old orders from being messaged.
 export function setWaAuto(on) { db.settings = { ...db.settings, wa: { ...(db.settings.wa || {}), auto: !!on, since: on ? new Date().toISOString() : db.settings.wa?.since } }; save(); }
+
+// ---- archive: finished orders put out of sight. The status stays (money, reports and stock still count them), and it is not Shopify's archive.
+// The mark holds the status it was made at, so an archived order that moves again (a late return) comes back into view by itself.
+export const isArchived = o => !!o.archived && o.archived.status === o.status;
+export const canArchive = o => ['delivered', 'returned', 'cancelled'].includes(o.status) && !o.shopOpen && !isArchived(o);
+export function setArchived(nos, on) {
+  const list = db.orders.filter(o => nos.includes(o.no) && (on ? canArchive(o) : isArchived(o)));
+  for (const o of list) if (on) o.archived = { status: o.status, at: new Date().toISOString() }; else delete o.archived;
+  if (list.length) save(); return list.map(o => o.no);
+}
 
 export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
 

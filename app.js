@@ -1,5 +1,5 @@
-import * as S from './store.js?v=43';
-import * as XL from './excel.js?v=43';
+import * as S from './store.js?v=44';
+import * as XL from './excel.js?v=44';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -157,13 +157,24 @@ const kpi = (k, v, s, opts = {}) => `<div class="card kpi ${opts.alert?'alert':'
 
 // ---------- views ----------
 let ordersFilter = 'open', q = '', limit = 50;
+// search by a list of codes (typed or from Excel): stays on while moving between tabs, and ticks what it finds in each one
+let codes = null;
+function codeSearch() {   // where each code landed
+  const idx = XL.codeIndex(S.data().orders), found = new Map(), missing = [];
+  for (const c of codes) { const o = c.map(v => idx.get(XL.codeKey(v))).find(Boolean); o ? found.set(o.no, o) : missing.push(c[0]); }
+  return { found, missing: [...new Set(missing)] };
+}
+const tickCodes = () => { picked.clear(); if (!codes) return; const { rows } = orderRows(); rows.forEach(o => picked.add(o.no)); limit = Math.max(50, rows.length); };
+// a narrower view must not leave ticks on orders that are no longer on screen
+const pruneTicks = () => { if (!codes) return; const on = new Set(orderRows().rows.map(o => o.no)); [...picked].forEach(n => on.has(n) || picked.delete(n)); limit = Math.max(50, on.size); };
 const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
   const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
-    .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
+  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['archive','الأرشيف',all.filter(S.isArchived)],['all','الكل',all]]
+    .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k && !S.isArchived(o))]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
+  if (codes) { const { found } = codeSearch(); rows = rows.filter(o => found.has(o.no)); }
   if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
   if (fl.src) rows = rows.filter(o => S.sourceOf(o) === fl.src);
   if (fl.pay) rows = rows.filter(o => fl.pay === 'unpaid' ? o.payment === 'cod' && !o.paid : o.payment === fl.pay);
@@ -207,22 +218,23 @@ const views = {
     const govsUsed = [...new Set(all.map(o => o.delivery === 'pickup' ? 'pickup' : o.gov))].filter(Boolean);
     return `
       <div class="head"><div><h1 class="ar">الطلبات</h1></div>
-        <span class="grow"></span><div class="o-acts"><button class="small" id="o-import">${icon('up')}استيراد Excel</button><button class="small" id="o-export" title="كل بيانات أوردرات الحالة المفتوحة">${icon('down')}تنزيل الأوردرات</button><button class="small" id="o-items" title="مجموع كل صنف في أوردرات الحالة المفتوحة">${icon('down')}تنزيل مجموع الأصناف</button><button class="small" id="o-print">${icon('print')}طباعة</button></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، أو موبايل" value="${esc(q)}"><kbd>/</kbd></div></div>
+        <span class="grow"></span><div class="o-acts"><button class="small" id="o-import">${icon('up')}استيراد Excel</button><button class="small" id="o-export" title="كل بيانات أوردرات الحالة المفتوحة">${icon('down')}تنزيل الأوردرات</button><button class="small" id="o-items" title="مجموع كل صنف في أوردرات الحالة المفتوحة">${icon('down')}تنزيل مجموع الأصناف</button><button class="small" id="o-print">${icon('print')}طباعة</button></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، موبايل، أو شحنة" value="${esc(q)}"><kbd>/</kbd></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,l],i) => `<button data-f="${k}" class="${k===ordersFilter?'on':''}" title="${i<9?i+1:''}">${t} <span class="c">${l.length}</span></button>`).join('')}</div>
-      <div class="filters">${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
+      ${codes ? codesBar(tabs) : ''}
+      <div class="filters"><button class="small" id="o-codes">${icon('search')}بحث بالأكواد أو Excel</button>${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
         ${sel('src', [['', 'كل المصادر'], ...Object.entries(S.SOURCE)])}
         ${sel('pay', [['', 'كل طرق الدفع'], ['cod', 'عند الاستلام'], ['unpaid', 'لسه ما اتحصّلش'], ['xpay', 'xpay']])}
         ${sel('gov', [['', 'كل المحافظات'], ...govsUsed.map(g => [g, g === 'pickup' ? 'استلام من عندنا' : g])])}
         ${sel('sort', [['new', 'الأحدث'], ['old', 'الأقدم'], ['total', 'الأعلى قيمة']])}
         ${Object.entries(fl).some(([k, v]) => v && !(k === 'sort' && v === 'new')) ? '<button class="small ghost" id="flt-x">مسح الفلاتر</button>' : ''}<span class="grow"></span><span class="note">${n} أوردر</span></div>
-      ${ordersTable(rows, { emptyT: q || fl.src || fl.pay || fl.gov || fl.range ? 'مفيش نتايج' : 'مفيش طلبات هنا', full: true })}
+      ${ordersTable(rows, { emptyT: q || codes || fl.src || fl.pay || fl.gov || fl.range ? 'مفيش نتايج' : 'مفيش طلبات هنا', full: true })}
       ${more ? `<div style="text-align:center;margin-top:14px"><button class="small" id="more-rows">اعرض ${Math.min(50, n - limit)} كمان</button></div>` : ''}`;
   },
 
   shipping() {
     const d = S.data();
     const inFlight = d.orders.filter(o => ['handed_to_bosta','in_transit','failed'].includes(o.status));
-    const returned = d.orders.filter(o => o.status === 'returned');
+    const returned = d.orders.filter(o => o.status === 'returned'), retShown = returned.filter(o => !S.isArchived(o));
     const delivered = d.orders.filter(o => o.status === 'delivered' && o.delivery !== 'pickup').length;
     const rate = delivered + returned.length ? Math.round(returned.length / (delivered + returned.length) * 100) : 0;
     const filled = d.rates.filter(r => r.fee != null).length;
@@ -236,8 +248,8 @@ const views = {
         ${(() => { const un = d.orders.filter(o => o.status === 'delivered' && o.delivery !== 'pickup' && o.payment === 'cod' && !o.settled); return kpi('مع Bosta لسه ما اتحوّلش', egp(un.reduce((t, o) => t + S.codOf(o), 0)), `${un.length} أوردر`); })()}
       </div>
       <h2>شحنات شغالة <span class="n">${inFlight.length}</span></h2>${ordersTable(inFlight, { emptyT:'مفيش شحنات في الطريق' })}
-      <h2>المرتجع <span class="n">${returned.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
-      ${ordersTable(returned, { emptyT:'مفيش مرتجعات' })}
+      <h2>المرتجع <span class="n">${retShown.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
+      ${ordersTable(retShown, { emptyT:'مفيش مرتجعات' })}
       <h2>الشحن حسب المنطقة<span class="grow"></span><span class="note">مجاني من ${egp(d.settings.freeOver)} · أسعار Bosta حجم صغير شاملة الضريبة</span></h2>
       <div class="zones">${ZONES.map(z => { const fee = (d.settings.zoneFees || {})[z.key] ?? z.def;
         return `<div class="card zone"><div class="z-h"><b>${z.name}</b><span class="z-cost">Bosta ${egp(z.cost)}</span></div>
@@ -546,7 +558,7 @@ function openDrawer(no) {
   dbody.innerHTML = `
     <div class="d-head">
       <div class="row"><h3 class="en">${esc(o.no)}</h3>${pill(o.status)}<button class="ghost small x" id="dx" aria-label="قفل">${icon('x')}</button></div>
-      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span><span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span>${o.deposit?`<span class="tagx">ديبوزت ${egp(o.deposit)}</span>`:''}${ship && !ship.e ? `<span class="tagx">${ship.sig.endsWith('|paid') ? 'متسلم ومدفوع' : 'متشحن'} على Shopify</span>` : ''}</div>
+      <div class="meta"><span class="tagx">${S.sourceName(o)}</span><span class="tagx">${S.DELIVERY[o.delivery||'bosta']}</span>${S.isArchived(o) ? '<span class="tagx">في الأرشيف</span>' : ''}<span class="tagx">${o.payment==='cod'?'عند الاستلام':'xpay'}${o.paid?' · اتحصّل':''}</span>${o.deposit?`<span class="tagx">ديبوزت ${egp(o.deposit)}</span>`:''}${ship && !ship.e ? `<span class="tagx">${ship.sig.endsWith('|paid') ? 'متسلم ومدفوع' : 'متشحن'} على Shopify</span>` : ''}</div>
     </div>
     <div class="d-body">
       ${at >= 0 ? `<div class="steps">${flow.map((s,i) => `<div class="step ${i<at?'done':i===at?'cur':''}"><i></i>${SHORT[s]}</div>`).join('')}</div>` : ''}
@@ -581,8 +593,8 @@ function openDrawer(no) {
       ${next.includes('returned') ? `<label class="f">سبب المرتجع (التالف مش بيرجع للرف)</label><select id="rsn">${S.RETURN_REASONS.map(r=>`<option>${r}</option>`).join('')}</select>` : ''}</div>
       <div class="d-sec"><h4>السجل</h4><div class="log">${o.events.slice().reverse().map(e => `<div><span>${time(e.at)}</span><span>${S.STATUS[e.to]}${e.note?` · ${esc(e.note)}`:''}</span></div>`).join('')}</div></div>
     </div>
-    ${next.length ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${o.status === 'vrobo' && !o.paid ? 'الديبوزت وصل' : S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
-      ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}</div>` : ''}`;
+    ${next.length || S.canArchive(o) || S.isArchived(o) ? `<div class="d-foot">${primary?`<button class="primary go" data-to="${primary}">${icon('check')}${o.status === 'vrobo' && !o.paid ? 'الديبوزت وصل' : S.STATUS[primary]} <kbd>⌘↵</kbd></button>`:''}
+      ${secondary.map(s => `<button class="go ${['cancelled','failed','returned'].includes(s)?'danger':''}" data-to="${s}">${S.STATUS[s]}</button>`).join('')}${S.canArchive(o) || S.isArchived(o) ? `<button id="d-arch">${S.isArchived(o) ? 'رجّعه من الأرشيف' : 'انقله للأرشيف'}</button>` : ''}</div>` : ''}`;
   const persist = () => { const p = { assignee: $('#asg').value.trim(), ...($('#trk') ? { tracking: $('#trk').value.trim() } : {}) };
     if (Object.keys(p).some(k => (o[k] || '') !== p[k])) { S.updateOrder(no, p); toast('اتحفظ'); } };
   ['#asg','#trk'].forEach(id => $(id) && ($(id).onchange = persist));
@@ -598,6 +610,7 @@ function openDrawer(no) {
     e.target.disabled = true; persist();
     try { const r = await S.bostaCall('create', no); toast(`اتعملت الشحنة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
     catch (err) { fail(err.message); e.target.disabled = false; } });
+  $('#d-arch') && ($('#d-arch').onclick = () => { persist(); hideDrawer(); archive([no], !S.isArchived(o)); });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
   $('#d-vrobo') && ($('#d-vrobo').onclick = () => { persist(); toggleVrobo(o.phone, () => openDrawer(no)); });
@@ -703,6 +716,26 @@ function orderForm(source, edit = null) {
 }
 
 // Excel import: pick a file → review every row → create the good ones one by one
+function codesBar(tabs) {
+  const { found, missing } = codeSearch(), all = [...found.values()], tab = tabs.find(t => t[0] === ordersFilter)[2], here = all.filter(o => tab.includes(o)), away = all.filter(o => !tab.includes(o));
+  const li = (t, items) => items.length ? `<p class="note" style="margin:8px 0 0"><b>${t}:</b> ${items.join('، ')}</p>` : '';
+  return `<div class="card d-card" id="codes-bar" style="margin:12px 0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span><b>${here.length}</b> من ${found.size + missing.length} أوردر في "${esc(tabName())}"</span><span class="grow"></span><button class="small" id="codes-x">${icon('x')}امسح البحث</button></div>
+    ${li('في حالة تانية', away.map(o => `<bdi>${esc(o.no)}</bdi> (${S.isArchived(o) ? 'الأرشيف' : S.STATUS[o.status]})`))}${li('مش موجود عندنا', missing.map(c => `<bdi>${esc(c)}</bdi>`))}</div>`;
+}
+function codesForm() {
+  openModal(`<form id="cf"><div class="m-head"><h3>بحث بالأكواد في "${esc(tabName())}"</h3><p>أرقام الأوردرات أو أرقام شحنات Bosta. اللي يتلاقى هيظهر لوحده ومتعلّم عليه.</p></div>
+    <div class="m-body"><label class="f">الصق الأكواد، كل كود في سطر</label><textarea name="t" rows="5" class="en" dir="ltr" placeholder="#1016"></textarea>
+      <label class="f">أو اختار ملف Excel</label><input type="file" id="cx-f" accept=".xlsx,.xls,.csv" aria-label="ملف Excel"><div id="cx-e"></div></div>
+    <div class="m-foot"><button class="primary">ابحث</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
+  $('#cx').onclick = closeModal;
+  $('#cf').onsubmit = async e => { e.preventDefault(); const f = e.target, file = $('#cx-f').files[0], err = m => { $('#cx-e').innerHTML = `<p class="x-err">${esc(m)}</p>`; };
+    let list = XL.parseCodes(f.t.value);
+    if (file) try { list = [...list, ...await XL.readCodes(file)]; } catch (x) { console.error(x); return err(x.message); }
+    if (!list.length) return err('اكتب كود واحد على الأقل أو اختار ملف.');
+    codes = list; q = ''; Object.assign(fl, { src: '', pay: '', gov: '', range: '' }); kf = -1; tickCodes(); closeModal(); render();
+    toast(picked.size ? `لقينا ${picked.size} أوردر واتعلّم عليهم` : `مفيش ولا كود من دول في "${tabName()}"`); };
+}
+
 function importForm() {
   openModal(`<div class="m-head"><h3>استيراد طلبات من Excel</h3><p>للأوردرات اللي جاية من الرسايل. كل صف أوردر: اختار المصدر والتوصيل والدفع من القايمة، وتحت كل منتج الكمية.</p></div>
     <div class="m-body"><input type="file" id="xf" accept=".xlsx,.xls,.csv" aria-label="ملف Excel"><p><button type="button" class="ghost small" id="xt">${icon('down')}نزّل النموذج الفاضي</button></p><div id="xp"></div></div>
@@ -984,6 +1017,12 @@ function paintKf(scroll) {
   if (kf >= 0 && rs[kf]) { rs[kf].classList.add('kf'); if (scroll) rs[kf].scrollIntoView({ block:'nearest', behavior:'smooth' }); }
 }
 
+// move finished orders to the archive or back, with undo
+function archive(nos, on) {
+  const done = S.setArchived(nos, on); if (!done.length) return;
+  render(); toast(`${done.length > 1 ? `${done.length} أوردر` : done[0]} ${on ? 'اتنقل للأرشيف' : 'رجع من الأرشيف'}`, { action: ['تراجع', () => { S.setArchived(done, !on); render(); toast('اترجع زي ما كان'); }] });
+}
+
 // bulk actions
 function renderBulk() {
   const b = $('#bulk'), list = S.data().orders.filter(o => picked.has(o.no));
@@ -994,11 +1033,13 @@ function renderBulk() {
   const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta') && !(s === 'confirmed' && list.some(o => ['editing', 'vrobo'].includes(o.status))));   // edits and deposits are confirmed one by one
   b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
     <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
+    ${list.every(S.canArchive)?'<button class="small" data-bulk="archive">انقل للأرشيف</button>':''}${list.every(S.isArchived)?'<button class="small" data-bulk="unarchive">رجّع من الأرشيف</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
   b.classList.add('on');
   b.querySelectorAll('[data-bulk]').forEach(x => x.onclick = async () => {
     const to = x.dataset.bulk;
     if (to === 'clear') { picked.clear(); render(); return; }
+    if (to === 'archive' || to === 'unarchive') { picked.clear(); archive(list.map(o => o.no), to === 'archive'); return; }
     if (to === 'pack') { printPacking(list); return; }
     if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
     if ((['cancelled','failed','returned'].includes(to) || (to === 'delivered' && S.cloud)) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟${to === 'delivered' ? ' هيتسجلوا متسلمين ومدفوعين على Shopify، ومفيش تراجع.' : ''}`, { danger: to !== 'delivered' })) return;
@@ -1033,7 +1074,7 @@ async function bulkBosta(list, mode) {
 const cmdk = $('#cmdk'), cq = $('#cmdk-q'), cl = $('#cmdk-list');
 let citems = [], cidx = 0;
 function commands() {
-  const go = (v, f) => () => { if (f) ordersFilter = f; location.hash = v; if (location.hash.slice(1) === v) render(); };
+  const go = (v, f) => () => { if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (location.hash.slice(1) === v) render(); };
   return [
     ['إجراءات', 'plus', 'أوردر واتساب جديد', () => orderForm('whatsapp'), ['N']],
     ['إجراءات', 'plus', 'أوردر موقع (تجريبي)', () => orderForm('shopify')],
@@ -1132,7 +1173,7 @@ function bind() {
   view.querySelectorAll('.pick-all').forEach(c => c.onchange = () => {
     c.closest('table').querySelectorAll('.pick').forEach(p => c.checked ? picked.add(p.dataset.no) : picked.delete(p.dataset.no)); render(); });
   $('#cmd-open').onclick = openCmd;
-  view.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { const [v, f] = el.dataset.go.split(':'); if (f) ordersFilter = f; location.hash = v; if (location.hash.slice(1) === v) render(); });
+  view.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { const [v, f] = el.dataset.go.split(':'); if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (location.hash.slice(1) === v) render(); });
   view.querySelectorAll('.adj').forEach(b => b.onclick = () => adjustForm(b.dataset.sku));
   view.querySelectorAll('.adv-batch').forEach(b => b.onclick = () => {
     const bt = S.data().batches.find(x => x.id === +b.dataset.id);
@@ -1142,11 +1183,11 @@ function bind() {
   view.querySelectorAll('.zfee').forEach(i => i.onchange = () => { const z = ZONES.find(x => x.key === i.dataset.z);
     const st = S.data().settings; st.zoneFees = { ...(st.zoneFees || {}), [z.key]: +i.value }; z.govs.forEach(g => S.setRate(g, i.value)); toast(`${z.name}: ${i.value} ج`); });
   view.querySelectorAll('.check input').forEach(c => c.onchange = () => { S.toggleCheck(+c.dataset.id); render(); });
-  view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { ordersFilter = b.dataset.f; kf = -1; limit = 50; render(); });
-  view.querySelectorAll('.flt').forEach(x => x.onchange = () => { fl[x.dataset.k] = x.value; limit = 50; render(); });
+  view.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { ordersFilter = b.dataset.f; kf = -1; limit = 50; tickCodes(); render(); });   // ticks belong to the tab they were made in
+  view.querySelectorAll('.flt').forEach(x => x.onchange = () => { fl[x.dataset.k] = x.value; limit = 50; pruneTicks(); render(); });
   $('#flt-x') && ($('#flt-x').onclick = () => { Object.assign(fl, { src: '', pay: '', gov: '', range: '', sort: 'new' }); render(); });
   $('#more-rows') && ($('#more-rows').onclick = () => { limit += 50; render(); });
-  const qi = $('#q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+  const qi = $('#q'); if (qi) qi.oninput = () => { q = qi.value; pruneTicks(); const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
   const dl = (id, run, done) => $(id) && ($(id).onclick = async e => { const list = orderSelection(), tab = tabName(); if (!list.length) return fail(`مفيش أوردرات في "${tab}"`);
     const b = e.currentTarget; b.disabled = true;
     try { await run(list, `velvina-${tab.replace(/\s+/g, '-')}-${new Date().toLocaleDateString('en-CA')}`, tab); toast(`${tab}: ${done} ${list.length} أوردر`); } catch (err) { console.error(err); fail('التنزيل ما كملش، جرّب تاني'); }
@@ -1155,6 +1196,8 @@ function bind() {
   dl('#o-items', (list, f, tab) => XL.exportItems(list, `${f}-items.xlsx`, tab), 'نزل مجموع أصناف');
   $('#o-print') && ($('#o-print').onclick = () => { const list = orderSelection(); list.length ? printOrders(list) : fail('مفيش طلبات تتطبع'); });
   $('#o-import') && ($('#o-import').onclick = importForm);
+  $('#o-codes') && ($('#o-codes').onclick = codesForm);
+  $('#codes-x') && ($('#codes-x').onclick = () => { codes = null; limit = 50; picked.clear(); render(); });
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
   $('#new-web') && ($('#new-web').onclick = () => orderForm('shopify'));
   $('#new-prod') && ($('#new-prod').onclick = productForm);
