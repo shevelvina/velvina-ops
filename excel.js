@@ -1,6 +1,6 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=42';
+import * as S from './store.js?v=43';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
 const products = () => S.sellable();
@@ -29,6 +29,25 @@ export async function exportOrders(list, file) {
     S.DELIVERY[o.delivery || 'bosta'], PAY[o.payment] || o.payment, ...ps.map(p => o.lines.filter(l => l.sku === p.sku).reduce((t, l) => t + l.qty, 0) || null),
     o.fee, o.total, o.deposit || null, o.paid ? 'أيوه' : 'لأ', S.STATUS[o.status], o.tracking || '', o.notes || '']);
   download(X, [head, ...rows], file, 1);
+}
+
+// How many of each product the given orders hold together, biggest first, with a total row
+export function itemTotals(list) {
+  const by = {};
+  for (const o of list) for (const sku of new Set(o.lines.map(l => l.sku))) {
+    const t = by[sku] ||= { sku, name: S.data().items.find(i => i.sku === sku)?.name || sku, qty: 0, orders: 0 };
+    t.qty += o.lines.filter(l => l.sku === sku).reduce((n, l) => n + Number(l.qty), 0); t.orders++;
+  }
+  return Object.values(by).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+}
+export async function exportItems(list, file, tab) {
+  const X = await lib(), rows = itemTotals(list);
+  const aoa = [['الصنف', 'الكود', 'العدد', 'في كام أوردر'], ...rows.map(r => [r.name, r.sku, r.qty, r.orders]), ['الإجمالي', '', rows.reduce((n, r) => n + r.qty, 0), list.length]];
+  const ws = X.utils.aoa_to_sheet(aoa), wb = X.utils.book_new();
+  ws['!cols'] = [{ wch: 38 }, { wch: 14 }, { wch: 10 }, { wch: 14 }];
+  wb.Workbook = { Views: [{ RTL: true }] };
+  X.utils.book_append_sheet(wb, ws, `أصناف ${tab}`.slice(0, 31));
+  X.writeFile(wb, file);
 }
 
 // Empty sheet with drop-down lists. SheetJS can't write those, so this one uses ExcelJS (sets window.ExcelJS).

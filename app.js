@@ -1,5 +1,5 @@
-import * as S from './store.js?v=42';
-import * as XL from './excel.js?v=42';
+import * as S from './store.js?v=43';
+import * as XL from './excel.js?v=43';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -104,13 +104,14 @@ function printPacking(list) {
     ${o.notes?`<div>ملاحظات: ${esc(o.notes)}</div>`:''}<div>${o.payment==='cod'&&!o.paid&&S.codOf(o)?`تحصيل ${S.codOf(o)} ج${o.deposit?` (ديبوزت ${o.deposit} ج اتدفع)`:''}`:'مدفوع'}</div></div>`).join('')}</body></html>`);
   w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
 }
-// what export and print work on: the ticked orders if any, otherwise everything in the current tab and filters
-const orderSelection = () => picked.size ? S.data().orders.filter(o => picked.has(o.no)) : orderRows().rows;
+// what export and print work on: the current tab and filters only; ticks narrow it down, ticks left in another tab don't count
+const orderSelection = () => { const rows = orderRows().rows, t = rows.filter(o => picked.has(o.no)); return t.length ? t : rows; };
+const tabName = () => orderRows().tabs.find(t => t[0] === ordersFilter)?.[1] || '';
 function printOrders(list) {
   document.getElementById('printf')?.remove();
   const fr = document.createElement('iframe'); fr.id = 'printf'; fr.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0';
   document.body.append(fr); const w = fr.contentWindow;
-  const title = picked.size ? 'طلبات مختارة' : `الطلبات: ${orderRows().tabs.find(t => t[0] === ordersFilter)?.[1] || ''}`;
+  const title = `الطلبات: ${tabName()}${list.length < orderRows().rows.length ? ' (مختارة)' : ''}`;
   w.document.open(); w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Velvina orders</title><style>
     @page{size:A4 landscape;margin:10mm}body{font:11px/1.45 system-ui,sans-serif;color:#000;margin:0}h2{margin:0;font-size:17px}p{margin:2px 0 10px}
     table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #999;padding:4px 6px;text-align:right;vertical-align:top}th{background:#eee}.nw{white-space:nowrap}
@@ -160,7 +161,7 @@ const fl = { src: '', pay: '', gov: '', range: '', sort: 'new' };
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
   const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق'],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
+  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]]
     .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
   if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
@@ -206,7 +207,7 @@ const views = {
     const govsUsed = [...new Set(all.map(o => o.delivery === 'pickup' ? 'pickup' : o.gov))].filter(Boolean);
     return `
       <div class="head"><div><h1 class="ar">الطلبات</h1></div>
-        <span class="grow"></span><div class="o-acts"><button class="small" id="o-import">${icon('up')}استيراد Excel</button><button class="small" id="o-export">${icon('down')}تصدير Excel</button><button class="small" id="o-print">${icon('print')}طباعة</button></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، أو موبايل" value="${esc(q)}"><kbd>/</kbd></div></div>
+        <span class="grow"></span><div class="o-acts"><button class="small" id="o-import">${icon('up')}استيراد Excel</button><button class="small" id="o-export" title="كل بيانات أوردرات الحالة المفتوحة">${icon('down')}تنزيل الأوردرات</button><button class="small" id="o-items" title="مجموع كل صنف في أوردرات الحالة المفتوحة">${icon('down')}تنزيل مجموع الأصناف</button><button class="small" id="o-print">${icon('print')}طباعة</button></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، أو موبايل" value="${esc(q)}"><kbd>/</kbd></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,l],i) => `<button data-f="${k}" class="${k===ordersFilter?'on':''}" title="${i<9?i+1:''}">${t} <span class="c">${l.length}</span></button>`).join('')}</div>
       <div class="filters">${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
         ${sel('src', [['', 'كل المصادر'], ...Object.entries(S.SOURCE)])}
@@ -1146,10 +1147,12 @@ function bind() {
   $('#flt-x') && ($('#flt-x').onclick = () => { Object.assign(fl, { src: '', pay: '', gov: '', range: '', sort: 'new' }); render(); });
   $('#more-rows') && ($('#more-rows').onclick = () => { limit += 50; render(); });
   const qi = $('#q'); if (qi) qi.oninput = () => { q = qi.value; const pos = qi.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
-  $('#o-export') && ($('#o-export').onclick = async e => { const list = orderSelection(); if (!list.length) return fail('مفيش طلبات تتصدّر');
+  const dl = (id, run, done) => $(id) && ($(id).onclick = async e => { const list = orderSelection(), tab = tabName(); if (!list.length) return fail(`مفيش أوردرات في "${tab}"`);
     const b = e.currentTarget; b.disabled = true;
-    try { await XL.exportOrders(list, `velvina-orders-${new Date().toLocaleDateString('en-CA')}.xlsx`); toast(`اتصدّر ${list.length} أوردر`); } catch (err) { console.error(err); fail('التصدير ما كملش، جرّب تاني'); }
+    try { await run(list, `velvina-${tab.replace(/\s+/g, '-')}-${new Date().toLocaleDateString('en-CA')}`, tab); toast(`${tab}: ${done} ${list.length} أوردر`); } catch (err) { console.error(err); fail('التنزيل ما كملش، جرّب تاني'); }
     b.disabled = false; });
+  dl('#o-export', (list, f) => XL.exportOrders(list, `${f}-orders.xlsx`), 'نزل');
+  dl('#o-items', (list, f, tab) => XL.exportItems(list, `${f}-items.xlsx`, tab), 'نزل مجموع أصناف');
   $('#o-print') && ($('#o-print').onclick = () => { const list = orderSelection(); list.length ? printOrders(list) : fail('مفيش طلبات تتطبع'); });
   $('#o-import') && ($('#o-import').onclick = importForm);
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
