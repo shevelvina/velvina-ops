@@ -1,11 +1,11 @@
-import * as S from './store.js?v=53';
-import * as XL from './excel.js?v=53';
-import './menu.js?v=53';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=53';
-import { thumb, loadPhotos } from './photos.js?v=53';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=53';
-import * as RV from './reviews.js?v=53';
-import * as WA from './whatsapp.js?v=53';
+import * as S from './store.js?v=54';
+import * as XL from './excel.js?v=54';
+import './menu.js?v=54';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=54';
+import { thumb, loadPhotos } from './photos.js?v=54';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=54';
+import * as RV from './reviews.js?v=54';
+import * as WA from './whatsapp.js?v=54';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -102,7 +102,7 @@ function renderNav(v) {
 }
 
 // ---------- shared blocks ----------
-const waUi = () => ({ esc, ago, time, initial, mbody, modal, closeModal, fail, toast, ask, redraw: redrawReviews });   // for whatsapp.js
+const waUi = () => ({ esc, ago, time, initial, mbody, modal, closeModal, fail, toast, ask, redraw: redrawReviews, openOrder: no => openDrawer(no) });   // for whatsapp.js
 const talks = () => isManager() || ['confirm', 'support'].includes(S.auth().member?.role);   // who answers customers
 const picked = new Set();
 let TEAM = [];
@@ -237,7 +237,7 @@ const views = {
       <div class="head"><div><h1 class="ar">${greet}${meName() ? ` يا ${esc(meName().trim().split(/\s+/)[0])}` : ''}</h1><p>${new Date().toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long'})}</p></div><span class="grow"></span>${mineN ? `<button class="small" id="go-mine">معاك <span class="c">${mineN}</span></button>` : ''}${stuck.length ? `<button class="small stuck" id="go-late"><i class="dot"></i>${stuck.length === 1 ? 'أوردر واقف' : stuck.length === 2 ? 'أوردرين واقفين' : stuck.length < 11 ? `${stuck.length} أوردرات واقفة` : `${stuck.length} أوردر واقف`}</button>` : ''}</div>
       ${awayTxt()}${isManager() ? teamLeaves() : ''}
       ${role === 'finance' ? (() => { const un = o.filter(x => x.status === 'delivered' && x.delivery !== 'pickup' && x.payment === 'cod' && !x.settled && !S.isTest(x)); return `<h2>مستني تحويل من Bosta <span class="n">${un.length}</span>${un.length ? `<span class="grow"></span><b class="num">${egp(un.reduce((t, x) => t + S.codOf(x), 0))}</b>` : ''}</h2>${ordersTable(un, { emptyT:'كله اتحوّل' })}`; })() : ''}
-      ${sees(['confirm','support']) ? WA.replies(waUi()) : ''}
+      ${sees(['confirm','support']) ? WA.calls(waUi()) + WA.replies(waUi()) : ''}
       ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span>${callList().length ? `<span class="grow"></span><button class="primary small" id="calls">ابدأ المكالمات <span class="c">${callList().length}</span></button>` : ''}</h2>
       ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
       ${sees(['confirm','support']) ? ['vrobo','postponed'].map(s => { const l = o.filter(x => x.status === s).sort(oldest); return l.length ? `<h2>${s === 'vrobo' ? 'Vrobo، مستنيين ديبوزت' : 'مؤجل، محجوز لحد ما العميل يطلبه'} <span class="n">${l.length}</span></h2>${ordersTable(l)}` : ''; }).join('') : ''}

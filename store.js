@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=53';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=54';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -691,7 +691,7 @@ export async function reviewDelete(r) {   // admin only (the database refuses th
 // order confirmation on WhatsApp: the state lives in its own tables, changed only by the server function
 const DEMO_WA = cloud ? null : { on: true, orders: {}, chats: [{ phone: '1001234567', name: 'سارة', order_no: null, last_text: 'ممكن أغيّر العنوان؟', last_in_at: new Date(Date.now() - 9e5).toISOString() }] };
 export async function waBoard() {
-  if (!cloud) { const all = ['sent', 'no_reply', 'help', 'failed']; db.orders.filter(o => o.status === 'new').forEach((o, i) => { DEMO_WA.orders[o.no] ||= { state: all[i % 4], at: o.createdAt, reminded: i % 4 === 1, error: null }; }); return JSON.parse(JSON.stringify(DEMO_WA)); }
+  if (!cloud) { const all = ['sent', 'no_reply', 'help', 'failed']; db.orders.filter(o => o.status === 'new').forEach((o, i) => { DEMO_WA.orders[o.no] ||= { state: all[i % 4], at: o.createdAt, error: null }; }); return JSON.parse(JSON.stringify(DEMO_WA)); }
   const { data, error } = await sb.rpc('wa_board'); if (error) throw error; return data;
 }
 export async function waThread(phone) {

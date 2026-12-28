@@ -1,6 +1,6 @@
 // Product reviews: what customers send from the shop waits here until someone publishes or rejects it.
-import * as S from './store.js?v=53';
-import { thumb } from './photos.js?v=53';
+import * as S from './store.js?v=54';
+import { thumb } from './photos.js?v=54';
 
 let list = null, tab = 'pending', problem = '', at = 0, loading = false;
 const links = new Map();   // review id → photo links
