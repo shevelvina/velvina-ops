@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=51';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=52';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -658,6 +658,37 @@ export async function auditList({ actor = '', collection = '', before = null, li
   if (before) q = q.lt('at', before);
   const { data, error } = await q;
   if (error) throw error; return data;
+}
+
+// product reviews from the shop: their own table, so the customer's words can't be edited from here (the database refuses it)
+const DEMO_REVIEWS = cloud ? [] : [
+  { id: 'd1', created_at: new Date(Date.now() - 36e5).toISOString(), product_id: '15635179798837', rating: 5, name: 'سارة', body: 'ريحته هادية وبتفضل معايا، والقوام خفيف.', photos: 0, phone: '1001234567', order_no: '#1020', status: 'pending', reply: '' },
+  { id: 'd2', created_at: new Date(Date.now() - 9e7).toISOString(), product_id: '15639305781557', rating: 2, name: 'Nour', body: 'The pump arrived loose.', photos: 0, phone: '', order_no: null, status: 'pending', reply: '' },
+  { id: 'd3', created_at: new Date(Date.now() - 3e8).toISOString(), product_id: '15639386358069', rating: 4, name: 'منة', body: '', photos: 0, phone: '', order_no: null, status: 'approved', reply: 'شكرًا ليكي يا منة.' },
+];
+const mustOne = ({ data, error }) => { if (error) throw error; if (!data?.length) throw new Error('مش مسموح، أو التقييم اتمسح'); return data[0]; };
+export async function reviewList() {
+  if (!cloud) return DEMO_REVIEWS.map(r => ({ ...r }));
+  const { data, error } = await sb.from('reviews').select('id,created_at,product_id,rating,name,body,photos,phone,order_no,status,reply').order('created_at', { ascending: false }).limit(500);
+  if (error) throw error; return data;
+}
+export async function reviewSet(id, patch) {   // status and reply only
+  if (!cloud) return Object.assign(DEMO_REVIEWS.find(r => r.id === id), patch);
+  return mustOne(await sb.from('reviews').update(patch).eq('id', id).select('id'));
+}
+export async function reviewPhotos(r) {
+  if (!cloud || !r.photos) return [];
+  const { data } = await sb.storage.from('review-photos').createSignedUrls(Array.from({ length: r.photos }, (_, i) => `${r.id}/${i + 1}.jpg`), 3600);
+  return (data || []).map(x => x.signedUrl).filter(Boolean);
+}
+export async function reviewDelete(r) {   // admin only (the database refuses the rest): photos first, then the review
+  if (!cloud) return void DEMO_REVIEWS.splice(DEMO_REVIEWS.findIndex(x => x.id === r.id), 1);
+  if (r.photos) {
+    const { error } = await sb.storage.from('review-photos').remove(Array.from({ length: r.photos }, (_, i) => `${r.id}/${i + 1}.jpg`));
+    if (error) throw error;
+    if ((await reviewPhotos(r)).length) throw new Error('الصور ما اتمسحتش');
+  }
+  mustOne(await sb.from('reviews').delete().eq('id', r.id).select('id'));
 }
 
 // Bosta (server function holds the API key)

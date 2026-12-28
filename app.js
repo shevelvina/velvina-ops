@@ -1,9 +1,10 @@
-import * as S from './store.js?v=51';
-import * as XL from './excel.js?v=51';
-import './menu.js?v=51';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=51';
-import { thumb, loadPhotos } from './photos.js?v=51';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=51';
+import * as S from './store.js?v=52';
+import * as XL from './excel.js?v=52';
+import './menu.js?v=52';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=52';
+import { thumb, loadPhotos } from './photos.js?v=52';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=52';
+import * as RV from './reviews.js?v=52';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -65,6 +66,7 @@ const I = {
   checklist:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M16 5.5a3 3 0 0 1 0 5.6M17.5 14.8c1.5.6 2.6 2 3 4.2"/>',
   support:'<path d="M4 5h16v11H9l-5 4V5Z"/>',
+  reviews:'<path d="m12 4.2 2.35 4.9 5.4.75-3.93 3.75.96 5.35L12 16.35l-4.78 2.6.96-5.35L4.25 9.85l5.4-.75Z"/>',
   finance:'<path d="M12 3v18M16.5 7.5c-.6-1.4-2.4-2.3-4.5-2.3-2.6 0-4.5 1.3-4.5 3.3 0 4.4 9.5 2.2 9.5 6.8 0 2-2.1 3.4-5 3.4-2.3 0-4.3-1-5-2.7"/>',
   reports:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   print:'<path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z"/>', up:'<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
@@ -78,21 +80,21 @@ const empty = (title, sub = '', ic = 'box') => `<div class="empty">${icon(ic)}<b
 // ---------- nav ----------
 const NAV = [
   ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['shipping','الشحن'],['discounts','الخصومات'],['inventory','المخزون']]],
-  ['العملاء', [['customers','العملاء'],['support','خدمة العملاء']]],
+  ['العملاء', [['customers','العملاء'],['support','خدمة العملاء'],['reviews','التقييمات']]],
   ['المالية', [['finance','المالية'],['reports','التقارير']]],
   ['الإدارة', [['team','الفريق'],['audit','السجل']]],
 ];
-const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', discounts:'الخصومات', inventory:'المخزون', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل', me:'حسابي', finance:'المالية', reports:'التقارير' };
+const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', discounts:'الخصومات', inventory:'المخزون', customers:'العملاء', support:'خدمة العملاء', reviews:'التقييمات', team:'الفريق', audit:'السجل', me:'حسابي', finance:'المالية', reports:'التقارير' };
 
 const PRIMARY = ['today','orders','shipping','inventory'];
 document.addEventListener('click', () => $('#nav')?.classList.remove('open'));
 function renderNav(v) {
   const newCount = S.data().orders.filter(o => o.status === 'new').length;
-  const waitN = canSee('support') ? waiting().length : 0, counts = { orders: newCount, support: waitN };
+  const waitN = canSee('support') ? waiting().length : 0, counts = { orders: newCount, support: waitN, reviews: canSee('reviews') ? RV.waiting() : 0 };
   $('#nav').innerHTML = NAV.map(([g, items]) => [g, items.filter(([k]) => canSee(k))]).filter(([, items]) => items.length).map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, t, soon]) =>
     `<a data-view="${k}" data-label="${t}" class="${k===v?'on':''} ${soon?'soon':''} ${PRIMARY.includes(k)?'':'extra'}">${icon(k)}<span>${t}</span>${counts[k]?`<span class="count">${counts[k]}</span>`:''}</a>`).join('')).join('');
   const extraOn = [...$('#nav').querySelectorAll('a.extra')].some(a => a.classList.contains('on'));
-  $('#nav').insertAdjacentHTML('beforeend', `<a class="more ${extraOn?'on':''}" data-label="المزيد"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>المزيد</span>${waitN ? `<span class="count">${waitN}</span>` : ''}</a>`);
+  $('#nav').insertAdjacentHTML('beforeend', `<a class="more ${extraOn?'on':''}" data-label="المزيد"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>المزيد</span>${waitN + counts.reviews ? `<span class="count">${waitN + counts.reviews}</span>` : ''}</a>`);
   $('#nav').classList.remove('open');
   $('#nav .more').onclick = e => { e.stopPropagation(); $('#nav').classList.toggle('open'); };
   $('#nav').querySelectorAll('a:not(.soon):not(.more)').forEach(a => a.onclick = () => location.hash = a.dataset.view);
@@ -417,6 +419,8 @@ const views = {
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,n]) => `<button data-st="${k}" class="${k===supTab?'on':''}">${t} <span class="c">${n}</span></button>`).join('')}</div>
       ${body}`;
   },
+
+  reviews() { return RV.view({ esc, icon, empty, ago, admin: isAdminUser() }); },
 
   team() {
     if (!(S.cloud && isManager())) return `<div class="card">${empty('الصفحة دي للأدمن بس')}</div>`;
@@ -1372,6 +1376,7 @@ function commands() {
     ...(isManager() ? [['انتقال', 'team', 'الفريق', go('team')], ['انتقال', 'audit', 'السجل', go('audit')]] : []),
     ['انتقال', 'customers', 'العملاء', go('customers'), ['G','C']],
     ['انتقال', 'support', 'خدمة العملاء', go('support'), ['G','H']],
+    ['انتقال', 'reviews', 'التقييمات', go('reviews')],
     ['إجراءات', 'support', 'طلب مرتجع / استبدال / شكوى', () => ticketForm()],
     ['مساعدة', 'support', 'اختصارات الكيبورد', showKeys, ['?']],
   ].filter(c => c[0] === 'مساعدة' || !(c[1] in views) || canSee(c[1])).map(c => { c[6] = c[3].link || CMD_LINK[c[2]]?.() || ''; return c; });
@@ -1445,7 +1450,9 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && picked.size) { picked.clear(); render(); }
 });
 
+const redrawReviews = () => { if (modal.open || drawer.classList.contains('on') || document.activeElement?.matches('input,textarea,select')) return renderNav(lastView); render(); };
 function bind() {
+  if (canSee('reviews')) RV.load(redrawReviews, lastView === 'reviews' ? 15000 : 180000);
   document.querySelectorAll('tr.click').forEach((r, i) => r.onclick = e => {
     if (e.target.closest('.sel')) return;
     kf = i; paintKf(); openDrawer(r.dataset.no); });
@@ -1558,6 +1565,7 @@ function bind() {
       toast({ reset:'لينك الباسورد الجديد اتبعت', deactivate:'الحساب اتوقف', activate:'الحساب اشتغل', delete:'الحساب اتمسح' }[a]); }
     catch (err) { fail(err.message); b.disabled = false; } });
   $('#reset') && ($('#reset').onclick = async () => { if (await ask('كل البيانات التجريبية هتتمسح من المتصفح ده. متأكد؟', { danger: true })) { S.resetDemo(); render(); } });
+  if (lastView === 'reviews') RV.bind(view, { redraw: render, toast, fail, ask, openOrder: no => S.data().orders.some(o => o.no === no) ? openDrawer(no) : fail(`${no} مش موجود`) });
 }
 
 // ---------- boot: sign-in when running on Supabase ----------
@@ -1585,7 +1593,7 @@ const isManager = () => isAdminUser() || S.auth().member?.role === 'manager';   
 const ACCESS = {
   confirm: ['today', 'orders', 'discounts', 'customers', 'support'],
   fulfil:  ['today', 'orders', 'shipping', 'inventory'],
-  support: ['today', 'orders', 'discounts', 'customers', 'support'],
+  support: ['today', 'orders', 'discounts', 'customers', 'support', 'reviews'],
   finance: ['today', 'orders', 'shipping', 'customers', 'finance', 'reports'],
 };
 const canSee = v => v === 'me' || isManager() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);

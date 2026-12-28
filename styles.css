@@ -745,3 +745,21 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .lv{display:flex;align-items:center;gap:10px;padding:14px 18px} .lv+.lv{border-top:1px solid var(--line)} .lv>div{flex:1;min-width:0} .lv b{display:block;font-weight:500} .lv small{display:block;color:var(--text-2);font-size:12px;overflow-wrap:anywhere} .lv small.warn{color:var(--bad)}
 .away{margin:0 0 14px;color:var(--text-2);font-size:13px}
 @media (max-width:860px){.acc-top{padding:18px 16px;gap:14px;flex-wrap:wrap} .av.big,.acc-ph{width:76px;height:76px} .acc-t button{flex:1;justify-content:center} .acc-b{padding:16px} .lv{flex-wrap:wrap;padding:14px}}
+
+/* ---------- reviews ---------- */
+.rv-rule{margin:0 0 12px}
+.rv-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:12px;align-items:start}
+.rv{display:grid;gap:12px;padding:16px}
+.rv-h{display:flex;align-items:center;gap:10px}
+.rv-h .grow{flex:1}
+.rv-s{display:block;font-size:14px;line-height:1.3;letter-spacing:1px;color:var(--line-2)}
+.rv-s b{font-weight:400;color:var(--pink)}
+.rv-b{margin:0;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+.rv-p{display:flex;gap:8px}
+.rv-p img{display:block;width:72px;height:90px;object-fit:cover;border-radius:9px}
+.rv-r{display:grid;gap:6px;justify-items:start}
+.rv-a{display:flex;gap:6px}
+.rv-a .grow{flex:1}
+.rv .main-t{display:block;font-weight:500}
+.rv .sub-t{font-size:11.5px;color:var(--text-3)}
+.rv .rv-h .thumb+div{min-width:0}
