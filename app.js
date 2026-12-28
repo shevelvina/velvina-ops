@@ -1,5 +1,5 @@
-import * as S from './store.js?v=46';
-import * as XL from './excel.js?v=46';
+import * as S from './store.js?v=47';
+import * as XL from './excel.js?v=47';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -259,7 +259,7 @@ const views = {
   },
 
   discounts() {
-    const rs = S.rules(), list = rs?.discounts || [], on = list.filter(d => dState(d) === 'on'), rest = list.filter(d => dState(d) !== 'on'), can = isAdminUser();
+    const rs = S.rules(), list = rs?.discounts || [], on = list.filter(d => dState(d) === 'on'), rest = list.filter(d => dState(d) !== 'on'), can = isManager();
     const row = d => { const st = dState(d);
       return `<tr><td><b>${esc(d.title)}</b>${d.kind === 'other' ? `<span class="sub-t">${esc(d.why)} · على الموقع بس، مش بيتحسب هنا</span>` : ''}</td><td>${d.kind === 'other' ? '—' : dValue(d)}</td><td>${d.kind === 'other' ? '—' : dNeed(d)}</td>
         <td>${d.pids ? d.pids.map(p => esc(S.data().items.find(i => i.shopifyId === p)?.name || 'منتج')).join('، ') : 'كل المنتجات'}</td>
@@ -676,7 +676,7 @@ const dState = d => d.startsAt && Date.parse(d.startsAt) > Date.now() ? 'soon' :
 const dValue = d => d.kind === 'ship' ? 'شحن مجاني' : d.type === 'percent' ? `${d.value}%` : `${egp(d.value)}${d.each ? ' على كل قطعة' : ''}`;
 const dNeed = d => d.minQty ? (d.minQty === 2 ? 'من قطعتين' : d.minQty === 1 ? 'من أول قطعة' : `من ${d.minQty} قطع`) : d.minSub ? `من ${egp(d.minSub)}` : 'من غير شرط';
 function shopZones() {
-  const can = isAdminUser(), when = r => [r.min ? `من ${egp(r.min)}` : '', r.max != null ? `لحد ${egp(r.max)}` : ''].filter(Boolean).join(' ');
+  const can = isManager(), when = r => [r.min ? `من ${egp(r.min)}` : '', r.max != null ? `لحد ${egp(r.max)}` : ''].filter(Boolean).join(' ');
   return `<h2>سعر الشحن على العميلة<span class="grow"></span><span class="note">متربط بـ Shopify في الاتجاهين</span></h2>
     <div class="zones">${S.rules().zones.map(z => { const mine = ZONES.filter(b => z.rest || b.govs.some(g => z.govs.includes(g))), c = mine.map(b => b.cost), lo = Math.min(...c), hi = Math.max(...c);
       return `<div class="card zone"><div class="z-h"><b>${z.rest || z.govs.length >= S.govs.length ? 'كل المحافظات' : esc(z.name)}</b>${c.length ? `<span class="z-cost">تكلفة Bosta ${lo === hi ? egp(lo) : `${lo}–${egp(hi)}`}</span>` : ''}</div>
