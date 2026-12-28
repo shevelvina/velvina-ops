@@ -1,5 +1,5 @@
-import * as S from './store.js?v=45';
-import * as XL from './excel.js?v=45';
+import * as S from './store.js?v=46';
+import * as XL from './excel.js?v=46';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -594,7 +594,7 @@ function openDrawer(no) {
         ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}</div></div>
       <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span>${egp(l.price*l.qty)}</div>`).join('')}
-        ${offOf(o) ? `<div class="ln" style="color:var(--ok)"><span>${esc(o.discountTitle || 'خصم')}</span>−${egp(offOf(o))}</div>` : ''}
+        ${offOf(o) ? `<div class="ln" style="color:var(--ok)"><span>${esc(o.discountTitle || 'خصم')}</span><span>−${egp(offOf(o))}</span></div>` : ''}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         ${o.deposit ? `<div class="ln" style="color:var(--text-2)"><span>ديبوزت اتدفع</span><span>− ${egp(o.deposit)}</span></div>` : ''}
         <div class="tot"><span>${o.deposit ? `الإجمالي ${egp(o.total)} · الباقي` : 'الإجمالي'}</span>${egp(o.deposit ? (o.paid ? 0 : S.codOf(o)) : o.total)}</div></div></div>
