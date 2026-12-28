@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=50';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=51';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -98,7 +98,7 @@ export const sellable = () => db.items.filter(i => i.kind !== 'packaging' && !is
 const PACK = { 'PK-CARD':1, 'PK-BAG':1 };                                    // every product ships with a card and a bag
 
 // expand order lines → stock consumption (bundle explodes into its parts)
-function consumption(lines) {
+export function consumption(lines) {
   const out = {};
   // products inside a bundle don't bring their own card/bag — the bundle's packaging covers it
   const add = (sku, q, inBundle) => {
@@ -217,7 +217,7 @@ export function setStatus(no, to, extra = {}) {
     for (const [s,q] of Object.entries(consumption(o.lines))) move(s, q, 'return', no);   // with its card and bag
   if (to === 'delivered') { o.deliveredAt = new Date().toISOString(); if (o.payment === 'cod') o.paid = true; }
   Object.assign(o, extra);
-  o.events.push({ from:o.status, to, at:new Date().toISOString(), note: extra.returnReason || extra.cancelReason || (extra.deposit ? `ديبوزت ${extra.deposit} ج` : '') });
+  o.events.push({ from:o.status, to, at:new Date().toISOString(), by: who(), note: extra.returnReason || extra.cancelReason || (extra.deposit ? `ديبوزت ${extra.deposit} ج` : '') });
   o.status = to; save();
 }
 
@@ -246,7 +246,7 @@ export function setStatusUndoable(no, to, extra = {}) {
   return () => {
     for (const m of made) move(m.sku, -m.delta, 'manual', `${no} تراجع`);
     const cur = db.orders.find(x => x.no === no); for (const k of Object.keys(extra)) if (!(k in before)) delete cur[k];
-    Object.assign(cur, before, { events: [...before.events, { from: to, to: before.status, at: new Date().toISOString(), note: 'تراجع' }] });
+    Object.assign(cur, before, { events: [...before.events, { from: to, to: before.status, at: new Date().toISOString(), by: who(), note: 'تراجع' }] });
     save();
   };
 }
@@ -264,6 +264,19 @@ export function setArchived(nos, on) {
   if (list.length) save(); return list.map(o => o.no);
 }
 
+// ---- test orders: marked by hand, kept out of every total. Status, stock and Shopify are not touched.
+export const isTest = o => !!o.test || o.source === 'test';
+export function setTest(nos, on) {
+  const list = db.orders.filter(o => nos.includes(o.no) && o.source !== 'test' && !!o.test !== on);
+  for (const o of list) if (on) o.test = true; else delete o.test;
+  if (list.length) save(); return list.map(o => o.no);
+}
+
+const who = () => member?.name || '';
+// confirmation calls nobody answered, and notes the team leaves each other on an order
+export function noAnswer(no) { const o = db.orders.find(x => x.no === no); (o.calls ||= []).push({ at: new Date().toISOString(), by: who() }); if (!o.assignee) o.assignee = who(); save(); }
+export function undoNoAnswer(no, assignee) { const o = db.orders.find(x => x.no === no); o.calls.pop(); o.assignee = assignee; save(); }
+export function addNote(no, text) { const o = db.orders.find(x => x.no === no); (o.team ||= []).push({ at: new Date().toISOString(), by: who(), text }); save(); }
 export function updateOrder(no, patch) { Object.assign(db.orders.find(o => o.no === no), patch); save(); }
 
 // what packing this order would take from the shelf, and what's missing
@@ -292,7 +305,7 @@ export function startEdit(no) {
   if (!canEdit(o)) throw new Error('الأوردر اتشحن، مينفعش يتعدّل');
   if (['packing', 'ready_pickup'].includes(o.status)) for (const [s, q] of Object.entries(consumption(o.lines))) move(s, q, 'manual', `${no} تعديل`);   // back on the shelf; packing takes it again
   o.editFrom = JSON.parse(JSON.stringify(Object.fromEntries(EDIT_KEYS.map(k => [k, o[k] ?? '']))));
-  o.events.push({ from: o.status, to: 'editing', at: new Date().toISOString() });
+  o.events.push({ from: o.status, to: 'editing', at: new Date().toISOString(), by: who() });
   o.status = 'editing'; save();
 }
 function costAfter(was, lines, gov, delivery) {
@@ -330,13 +343,13 @@ export async function finishEdit(no) {
     if (m) throw new Error(/order_?edits|access denied/i.test(m) ? 'Shopify محتاج صلاحية write_order_edits لتطبيق Velvina Ops' : m);
     applyRecord({ collection: 'orders', id: no, data: data.order }); return data.warn || '';
   }
-  delete o.editFrom; o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), note: 'اتعدّل' }); o.status = 'confirmed'; save(); return '';
+  delete o.editFrom; o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), by: who(), note: 'اتعدّل' }); o.status = 'confirmed'; save(); return '';
 }
 // changed their mind: everything goes back to how it was before the edit
 export function dropEdit(no) {
   const o = db.orders.find(x => x.no === no); if (o.status !== 'editing') return;
   Object.assign(o, o.editFrom); delete o.editFrom;
-  o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), note: 'من غير تعديل' }); o.status = 'confirmed'; save();
+  o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), by: who(), note: 'من غير تعديل' }); o.status = 'confirmed'; save();
 }
 
 // name, price and stock are kept in step with Shopify, both ways, by the shopify-stock function
@@ -396,6 +409,8 @@ function ensure() {
   db.tickets ||= [];
   db.followed ||= {};
   db.vrobo ||= {};
+  db.leaves ||= {};     // id → { email, name, from, to, note, status }
+  db.profiles ||= {};   // email → { photo }: each person looks after their own
   db.seq.ticket ||= 0;
   save();
 }
@@ -419,7 +434,7 @@ export function setVrobo(phone, on) {
 
 export function customers() {
   const map = new Map();
-  for (const o of [...db.orders].reverse()) {           // oldest first
+  for (const o of db.orders.filter(o => !isTest(o)).reverse()) {           // oldest first
     const k = normPhone(o.phone);
     const c = map.get(k) || { phone: o.phone, key: k, name: o.name, gov: '', orders: [], spent: 0 };
     c.name = o.name; if (o.delivery !== 'pickup' && o.gov) c.gov = o.gov;
@@ -455,7 +470,7 @@ export const template = id => db.templates.find(t => t.id === id);
 // 14-day check-in
 export function followups() {
   const now = Date.now();
-  return db.orders.filter(o => o.status === 'delivered' && o.deliveredAt).map(o => ({ o, d: Math.floor((now - new Date(o.deliveredAt)) / 864e5), done: db.followed[o.no] }));
+  return db.orders.filter(o => o.status === 'delivered' && o.deliveredAt && !isTest(o)).map(o => ({ o, d: Math.floor((now - new Date(o.deliveredAt)) / 864e5), done: db.followed[o.no] }));
 }
 export function markFollowed(no) { db.followed[no] = new Date().toISOString(); save(); }
 
@@ -479,7 +494,7 @@ export function advanceTicket(id, to, note = '') {
 // ================= cloud sync (Supabase) =================
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id', fin_expenses:'id', fin_settlements:'id' };
-const MAP = ['custNotes', 'followed', 'vrobo', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
+const MAP = ['custNotes', 'followed', 'vrobo', 'profiles', 'leaves', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
 const ONE = ['settings', 'seq', 'components', 'fin_costs', 'shop_rules'];   // shop_rules: written by the server only
 const SKU_ORDER = seed().items.map(i => i.sku);
 const rank = i => { const n = SKU_ORDER.indexOf(i.sku); return n >= 0 ? n : i.kind === 'product' ? 2.5 : 99; };   // new products sit after the first three
@@ -579,6 +594,28 @@ export async function setPassword(pw) {
   if (error) throw error;
   location.replace(location.pathname + '#today'); location.reload();
 }
+// the current one is asked for first, so an open laptop is not enough to take over an account
+export async function changePassword(now, next) {
+  if (!cloud) throw new Error('مش متاح في النسخة التجريبية');
+  const { error: wrong } = await sb.auth.signInWithPassword({ email: session.user.email, password: now });
+  if (wrong) throw new Error(/invalid/i.test(wrong.message) ? 'الباسورد الحالي غلط.' : wrong.message);
+  const { error } = await sb.auth.updateUser({ password: next });
+  if (error) throw new Error(/different/i.test(error.message) ? 'الجديد لازم يكون مختلف عن الحالي.' : /weak|at least/i.test(error.message) ? 'الباسورد ضعيف، اختار واحد أطول.' : error.message);
+}
+// profile photos
+export const myEmail = () => String(member?.email || 'demo').toLowerCase();
+export const photoOf = email => db.profiles?.[String(email || '').toLowerCase()]?.photo || '';
+export const profileOf = email => db.profiles?.[String(email || '').toLowerCase()] || {};
+async function saveOne(collection, id, v) {   // saved on its own, so a refusal is said once and never retried behind the scenes
+  const data = { v };
+  if (cloud) { const { error } = await sb.from('records').upsert({ collection, id, data, updated_at: new Date().toISOString() }); if (error) { console.error(error); throw new Error('ما اتحفظش، جرّب تاني'); } }
+  (db[collection] ||= {})[id] = v; snap.set(`${collection}|${id}`, JSON.stringify(data)); if (!cloud) save();
+}
+export const setMyProfile = patch => saveOne('profiles', myEmail(), { ...profileOf(myEmail()), ...patch });
+export const leaves = () => Object.entries(db.leaves || {}).map(([id, l]) => ({ id, ...l })).filter(l => ['wait', 'ok', 'no'].includes(l.status) && l.from && l.to);
+export const setLeave = (id, patch) => saveOne('leaves', id, { ...db.leaves?.[id], ...patch, at: new Date().toISOString() });
+// demo only: look at the app the way each role sees it
+export const demoRole = role => { if (cloud) return; role ? localStorage.setItem('velvina-demo-role', role) : localStorage.removeItem('velvina-demo-role'); location.reload(); };
 export async function signOut() { await sb.auth.signOut(); location.replace(location.pathname); location.reload(); }
 
 // team (admin)
@@ -597,6 +634,7 @@ export async function teamAdmin(body) {
   return data;
 }
 
+if (!cloud) { const role = localStorage.getItem('velvina-demo-role'); if (role) member = { email: 'demo', name: 'سارة محمد', role, active: true }; }
 if (cloud) {
   // read what kind of email link brought us here before supabase-js consumes the URL
   const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
@@ -606,7 +644,7 @@ if (cloud) {
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
   session = (await sb.auth.getSession()).data.session;
   if (session) {
-    member = (await sb.from('team').select('email,name,role,active').ilike('email', session.user.email).maybeSingle()).data;
+    member = (await sb.from('team').select('email,name,role,active,created_at').ilike('email', session.user.email).maybeSingle()).data;
     if (member && !member.active) member = null;
     if (member) { await pull(); live(); }
   }
