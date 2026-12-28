@@ -221,24 +221,7 @@ dialog::backdrop{background:rgba(61,54,64,.25);backdrop-filter:blur(2px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
 /* ---------- mobile ---------- */
-@media (max-width:860px){
-  .app{grid-template-columns:1fr}
-  .side{position:fixed;bottom:0;top:auto;left:0;right:0;height:auto;z-index:15;flex-direction:row;padding:6px 8px;background:rgba(247,245,246,.97);backdrop-filter:blur(10px);border:0;border-top:1px solid var(--line)}
-  .brand,.side-foot,.nav-group,nav a.soon{display:none}
-  nav{flex-direction:row;width:100%;justify-content:space-around;overflow-x:auto}
-  nav a{flex-direction:column;gap:3px;font-size:10px;padding:6px 8px}
-  nav a.on{box-shadow:none;background:transparent}
-  nav a .count{position:absolute;margin:0;transform:translate(-10px,-4px);font-size:9px}
-  .top{padding:0 16px}
-  main{padding:22px 16px 100px}
-  .head{flex-wrap:wrap}
-  .head h1{font-size:26px}
-  .search{width:100%}
-  .grid2,.seg{grid-template-columns:1fr}
-  .table{overflow-x:auto}
-  table{min-width:640px}
-  th,td{padding:11px 12px}
-}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* =========================================================
@@ -360,20 +343,11 @@ dialog[open]::backdrop{animation:fade .2s}
 .kpi{transition:border-color .15s,transform .2s var(--ease)}
 .kpi[data-go]:hover{transform:translateY(-1px)}
 
-@media (max-width:860px){
-  .cmd-trigger{min-width:0}.cmd-trigger span{display:none}
-  th{position:static}
-  td.sel,th.sel{display:none}
-}
+
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media (max-width:860px){
-  .crumbs{display:none}
-  .top-actions{margin-inline-start:0;width:100%}
-  .cmd-trigger{flex:1}
-  .bulk{bottom:78px;max-width:calc(100vw - 24px);overflow-x:auto}
-}
+
 .bulk:not(.on){visibility:hidden;transition:transform .32s var(--spring),visibility 0s .32s}
-@media (max-width:860px){ .card.table{overflow-x:auto} body{overflow-x:hidden} }
+
 .cmdk-it .r kbd:first-child{order:0}.cmdk-it .r{direction:ltr}.keys span:nth-child(even){direction:ltr;justify-content:flex-start}
 
 /* =========================================================
@@ -415,64 +389,8 @@ main{max-width:1480px;margin-inline:auto}
 }
 
 /* phone: tables become stacked cards, modals become bottom sheets */
-@media (max-width:860px){
-  .kpis{grid-template-columns:repeat(2,1fr)}
-  .kpi .v{font-size:20px}
-  .head{gap:10px}
-  .head .grow{display:none}
-  .tabs{width:100%}
-  .card.table{overflow:visible;background:transparent;border:0}
-  .card.table table{min-width:0;border-radius:0;overflow:visible}
-  .card.table thead{display:none}
-  .card.table tbody{display:flex;flex-direction:column;gap:8px}
-  .card.table tr{display:grid;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;gap:6px 10px}
-  .card.table td{display:block;padding:0;border:0;background:transparent!important;text-align:right}
-  .card.table td.end{text-align:left}
-  tr.kf{box-shadow:0 0 0 1.5px var(--pink)}
-  /* order card: who | total / products / delivery | status */
-  table:has(th.sel) tr{grid-template-columns:1fr auto;grid-template-areas:"who total" "prod prod" "del st" "no no"}
-  table:has(th.sel) td:nth-child(1){display:none}
-  table:has(th.sel) td.c-no{grid-area:no;font-size:11px;color:var(--text-3)}
-  table:has(th.sel) td.c-no .main-t{font-weight:400}
-  table:has(th.sel) td.c-no .sub-t{display:inline;margin-inline-start:6px}
-  table:has(th.sel) td.c-who{grid-area:who}
-  table:has(th.sel) td.c-prod{grid-area:prod;font-size:12px;color:var(--text-2)}
-  table:has(th.sel) td.c-del{grid-area:del;font-size:12px}
-  table:has(th.sel) td.c-del .sub-t{display:inline;margin-inline-start:6px}
-  table:has(th.sel) td.c-st{grid-area:st;justify-self:end}
-  table:has(th.sel) td.c-tot{grid-area:total;font-weight:500;font-size:14px}
-  /* stock card: name | edit / meter | status */
-  table:has(.meter) tr{grid-template-columns:1fr auto;grid-template-areas:"name edit" "meter st"}
-  table:has(.meter) td:nth-child(1){grid-area:name}
-  table:has(.meter) td:nth-child(2){grid-area:meter;align-self:center}
-  table:has(.meter) td:nth-child(3){display:none}
-  table:has(.meter) td:nth-child(4){grid-area:st}
-  table:has(.meter) td:nth-child(5){grid-area:edit}
-  /* other tables (rates, batches, moves): simple two-column cards */
-  .card.table table:not(:has(th.sel)):not(:has(.meter)) tr{grid-template-columns:1fr auto}
-  .card.table table:not(:has(th.sel)):not(:has(.meter)) td:nth-child(n+3){grid-column:1/-1;font-size:12px;color:var(--text-2)}
-  .card.table table:not(:has(th.sel)):not(:has(.meter)) td.end{grid-column:auto}
-  /* bottom sheet modal */
-  dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:18px 18px 0 0;max-height:92vh}
-  dialog[open]{animation:sheet .3s var(--ease)}
-  @keyframes sheet{from{transform:translateY(40px);opacity:0}}
-  .m-foot{position:sticky;bottom:0;background:var(--paper);flex-wrap:wrap}
-  .m-foot .sum{width:100%;order:-1;margin:0 0 4px}
-  .m-foot button{flex:1;justify-content:center}
-  .drawer{width:100vw}
-  .d-foot button{flex:1;justify-content:center}
-  .d-foot kbd,.top kbd,.search kbd{display:none}
-  input,select,textarea{font-size:16px} /* no iOS zoom on focus */
-  .top{height:56px}
-  .toast{bottom:84px}
-}
-@media (max-width:380px){ .kpis{grid-template-columns:1fr 1fr;gap:6px} .kpi{padding:10px} }
-@media (max-width:860px){
-  .app{grid-template-columns:1fr}
-  .side{padding:6px 8px}
-  main{padding:18px 14px 100px}
-  .top{padding-inline:14px}
-}
+
+
 /* sticky headers need an opaque background or rows show through them */
 th{background:#FAF9FA;box-shadow:0 1px 0 var(--line)}
 thead th:first-child{border-start-start-radius:var(--r-lg)}
@@ -485,7 +403,7 @@ th{position:static}
 .tpl-h b{font-weight:500;font-size:12.5px}
 .tpl-b{background:var(--paper);font-size:12.5px;line-height:1.7;resize:vertical;min-height:110px}
 .ln .sub-t{display:block;font-size:11px;color:var(--text-3)}
-@media (max-width:860px){ .tpl-grid{grid-template-columns:1fr} .d-body .kpis{grid-template-columns:repeat(3,1fr)!important} }
+
 /* sign-in gate */
 .gate{min-height:100vh;display:grid;place-items:center;padding:24px}
 .gate-box{width:min(360px,100%);text-align:center}
@@ -519,17 +437,7 @@ th{position:static}
 .who > div > span{display:block}
 .pill.late{margin-top:4px;font-size:10.5px}
 nav a.more{display:none}
-@media (max-width:860px){
-  nav{overflow:visible;position:relative}
-  nav a{flex:1;min-width:0;white-space:nowrap}
-  nav a span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  nav a.extra{display:none}
-  nav a.more{display:flex}
-  nav.open a.extra{display:flex;position:static;flex-direction:row;font-size:13px;gap:10px;padding:10px 12px;justify-content:flex-start}
-  nav.open{flex-wrap:wrap}
-  nav.open::before{content:"";order:-1}
-  nav.open a.extra{order:-1;flex:0 0 100%}
-}
+
 
 /* 2026-11-29 · E/F */
 .toast{display:flex;align-items:center;gap:12px}
@@ -555,16 +463,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .boot-load i{display:block;height:64px;border-radius:var(--r-lg);background:linear-gradient(90deg,var(--sunk),var(--surface),var(--sunk));background-size:200% 100%;animation:shim 1.2s linear infinite}
 .boot-load i:first-child{height:34px;width:40%}
 @keyframes shim{to{background-position:-200% 0}}
-@media (max-width:860px){
-  body{font-size:15px}
-  td .sub-t,.sub-t{font-size:12.5px}
-  nav a{font-size:11px}
-  button,.btn,button.small,.btn.small{min-height:42px}
-  input,select,textarea{min-height:42px;font-size:16px}
-  .cb{min-height:0;width:20px;height:20px}
-  kbd,.top-actions kbd,.cmdk-foot{display:none!important}
-  nav a{min-height:52px}
-}
+
 
 /* WhatsApp auto switch */
 .wa-sw{display:inline-flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;user-select:none}
@@ -582,12 +481,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .x-row{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer}
 .x-row + .x-row{border-top:1px solid var(--line)}
 .x-err{display:block;font-size:12px;color:var(--bad)}
-@media (max-width:860px){
-  table.full:has(th.sel) tr{grid-template-areas:"who total" "prod prod" "del st" "date src" "no no"}
-  table.full td.c-date{grid-area:date;font-size:12px}
-  table.full td.c-date .sub-t{display:inline;margin-inline-start:6px}
-  table.full td.c-src{grid-area:src;justify-self:end}
-}
+
 
 .s-off{color:var(--ok)}
 
@@ -598,12 +492,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .more-m button{border:0;background:transparent;justify-content:flex-start;text-align:start;width:100%;padding:9px 12px;white-space:nowrap}
 .more-m button:hover,.more-m button:focus-visible{background:var(--sunk)}
 .replies + .tabs{margin-top:20px}
-@media (max-width:860px){
-  .d-foot .more-w{flex:0 0 auto}
-  .more-m{inset-inline-start:auto;inset-inline-end:0}
-  .more-m button{min-height:44px}
-  nav a .count{transform:translate(-17px,-5px)}   /* beside the icon, not over it */
-}
+
 
 /* orders list: one line per fact; phone: filters and Excel/print behind a button */
 .log [hidden]{display:none}
@@ -613,22 +502,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .full .c-prod .p1{overflow:hidden;text-overflow:ellipsis}
 #flt-t,#o-more{display:none}
 #flt-t .c{font:500 11px/1 var(--lat);background:var(--pink);color:var(--paper);padding:3px 6px;border-radius:99px}
-@media (max-width:860px){
-  #flt-t,#o-more{display:inline-flex}
-  .filters:not(.open) > :not(#flt-t):not(.note):not(.grow){display:none}
-  .filters.open{display:grid;grid-template-columns:1fr 1fr}
-  .filters.open select,.filters.open button{width:100%;justify-content:center}
-  .filters.open .grow{display:none}
-  .filters.open .note{align-self:center}
-  .head:has(#o-more){display:grid;grid-template-columns:1fr auto;align-items:center}
-  .head:has(#o-more) .search{grid-column:1/-1;width:100%}
-  .o-acts-w{position:relative}
-  .o-acts{display:none}
-  .o-acts.open{display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;position:absolute;top:calc(100% + 6px);inset-inline-end:0;min-width:220px;padding:6px;background:var(--surface);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 10px 30px rgba(61,54,64,.16);z-index:5}
-  .o-acts.open button{border:0;background:transparent;justify-content:flex-start;width:100%;min-height:44px}
-  .full .c-prod .pl{max-width:66vw}
-  .full .c-prod .sub-t{display:inline;margin-inline-start:6px}
-}
+
 /* empty states stay in place, just quieter */
 .tabs button.zero:not(.on){color:var(--text-3)}
 .tabs button.zero:not(.on) .c{opacity:.6}
@@ -641,7 +515,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .menu [aria-selected=true]{font-weight:500}
 .menu [aria-selected=true]::after{content:"";position:absolute;left:13px;top:50%;width:5px;height:9px;border:solid var(--pink);border-width:0 1.6px 1.6px 0;transform:translateY(-65%) rotate(45deg)}
 .menu [aria-disabled=true]{opacity:.45;cursor:default}
-@media (max-width:860px){ .menu{font-size:15px} .menu [role=option]{padding-block:11px} }
+
 
 /* date + month field (dates.js) */
 .dp{display:block}
@@ -666,10 +540,10 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .dp-f{display:flex;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .dp-f button{padding:0 10px;color:var(--text-2)}
 .dp-f button.on{color:var(--paper)}
-@media (max-width:860px){ .dp-box{width:min(320px,calc(100vw - 16px))} .dp-box button{min-height:42px} .head:has(.dp){flex-wrap:wrap} }
+
 .m-body .dp-b{font-size:inherit;min-height:38.4px;padding:7px 10px;line-height:1.35}
-@media (max-width:860px){ .m-body .dp-b{min-height:42px;font-size:16px} }
-@media (max-width:860px){ .head:has(#add-exp){gap:8px} .head:has(#add-exp) > div:first-child{flex:1 0 100%} .head:has(#add-exp) .dp{flex:1;min-width:0} .head:has(#add-exp) .dp-b{min-width:0;padding-inline:10px} .head:has(#add-exp) > button{padding-inline:10px} }
+
+
 
 /* test orders */
 .tagx.test{background:rgba(110,90,155,.11);color:#64548C;border-color:transparent}
@@ -682,14 +556,7 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
 .full .c-prod .who{gap:10px}
 .thumb img{transform:scale(1.45);transform-origin:50% 58%}
 .ln:has(.thumb){align-items:center}
-@media (max-width:860px){   /* product stock card: name | edit / meter | status / available */
-  table:has(.meter) tr:has(td:nth-child(7)){grid-template-areas:"name edit" "meter st" "av av"}
-  table:has(.meter) tr td:nth-child(3):not(:last-child),table:has(.meter) tr:has(td:nth-child(7)) td:nth-child(5){display:none}
-  table:has(.meter) tr:has(td:nth-child(7)) td:nth-child(4){display:block;grid-area:av;font-size:12px}
-  table:has(.meter) tr:has(td:nth-child(7)) td:nth-child(4)::before{content:"متاح للبيع: ";font-family:var(--ar)}
-  table:has(.meter) tr:has(td:nth-child(7)) td:nth-child(6){grid-area:st}
-  table:has(.meter) tr:has(td:nth-child(7)) td:nth-child(7){grid-area:edit}
-}
+
 .av{background:var(--sunk);color:var(--text-2)}
 
 /* stuck orders */
@@ -712,10 +579,7 @@ button.primary.danger:hover{filter:brightness(.92)}
 dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:var(--ink);width:min(340px,92vw)} dialog.crop::backdrop{background:rgba(61,54,64,.45)}
 .crop-b{display:grid;justify-items:center;gap:16px;padding:8px 20px 4px} .crop canvas{width:220px;height:220px;border-radius:50%;cursor:grab;touch-action:none;background:var(--sunk)} .crop canvas:active{cursor:grabbing}
 .crop input[type=range]{width:220px;padding:0;accent-color:var(--fill);direction:ltr}
-@media (max-width:860px){
-  .me-top{display:grid;place-items:center;padding:0;border:0;background:none;min-width:40px;min-height:40px;box-shadow:none} .me-top .av{width:34px;height:34px}
-  .acc-out{width:100%;justify-content:center}
-}
+
 
 /* confirmation calls */
 .call-tel{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .call-tel b{font-size:22px;font-weight:500;margin-inline-end:auto;user-select:all} .call-tel .btn{text-decoration:none}
@@ -728,7 +592,7 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;padding:12px} .pk{display:flex;align-items:center;gap:10px;height:auto;min-height:52px;padding:8px 12px;text-align:start;justify-content:flex-start} .pk span.en{flex:1;white-space:normal;text-align:right} .pk small{display:block;color:var(--bad)} .pk b{font-size:18px;font-weight:500} .pk.got{opacity:.45;text-decoration:line-through}
 .tn{padding-bottom:10px} .tn p{margin:0;overflow-wrap:anywhere} .tn small{color:var(--text-3)} .tn-f{display:flex;gap:8px} .tn-f input{flex:1;min-width:0}
 .has-n{display:inline-flex;color:var(--text-3)} .has-n svg{width:15px;height:15px}
-@media (max-width:860px){.call-foot{grid-template-columns:1fr 1fr} .call-foot #cl-ok{grid-column:span 2} .call-foot #cl-skip,.call-foot #cx{grid-column:auto} .call-foot button{min-height:44px} .call-tel b{width:100%} .call-tel .btn{flex:1;justify-content:center} .pick{grid-template-columns:1fr}}
+
 
 #demo-role{width:100%;margin-bottom:8px}
 @media (max-width:1100px){#demo-role{display:none}}
@@ -744,7 +608,7 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .acc-lh{display:flex;justify-content:flex-end;margin:14px 0 10px}
 .lv{display:flex;align-items:center;gap:10px;padding:14px 18px} .lv+.lv{border-top:1px solid var(--line)} .lv>div{flex:1;min-width:0} .lv b{display:block;font-weight:500} .lv small{display:block;color:var(--text-2);font-size:12px;overflow-wrap:anywhere} .lv small.warn{color:var(--bad)}
 .away{margin:0 0 14px;color:var(--text-2);font-size:13px}
-@media (max-width:860px){.acc-top{padding:18px 16px;gap:14px;flex-wrap:wrap} .av.big,.acc-ph{width:76px;height:76px} .acc-t button{flex:1;justify-content:center} .acc-b{padding:16px} .lv{flex-wrap:wrap;padding:14px}}
+
 
 /* ---------- reviews ---------- */
 .rv-rule{margin:0 0 12px}
@@ -771,3 +635,6 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .wa-m{max-width:82%;padding:8px 11px;border-radius:var(--r);background:var(--surface);align-self:flex-start}
 .wa-m.out{align-self:flex-end;background:var(--ok-soft)}
 .wa-m p{margin:0;white-space:pre-line;overflow-wrap:anywhere} .wa-m small{color:var(--text-2);font-size:12px}
+
+/* cells and labels meant for the phone only (mobile.css) */
+.m-row,.m-only,.nav-more{display:none}

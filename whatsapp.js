@@ -1,6 +1,6 @@
 // Order confirmation on WhatsApp (Meta's official API). The wa-confirm server function sends and decides;
 // this file only shows where each order stands, and lets a person answer.
-import * as S from './store.js?v=54';
+import * as S from './store.js?v=55';
 
 let board = { on: false, orders: {}, chats: [] }, link = null, at = 0, loading = false, linkAt = 0;
 const STATE = {
@@ -38,7 +38,7 @@ export function replies({ esc, ago, initial }) {
   return `<h2>رسايل واتساب محتاجة رد <span class="n">${list.length}</span></h2>
     <div class="card table replies"><table><thead><tr><th>العميلة</th><th>كتبت</th><th class="end"></th></tr></thead><tbody>${list.map(c => { const o = S.data().orders.find(x => x.no === c.order_no), name = o?.name || c.name || 'عميلة'; return `<tr>
       <td><div class="who"><span class="av">${initial(name)}</span><div><span class="main-t">${esc(name)}</span><span class="sub-t en">${esc(c.order_no || c.phone)}</span></div></div></td>
-      <td><bdi>${esc(c.last_text)}</bdi><span class="sub-t">${ago(c.last_in_at)}</span></td>
+      <td><bdi>${esc(c.last_text)}</bdi> <span class="sub-t">${ago(c.last_in_at)}</span></td>
       <td class="end"><button class="small wa-open" data-phone="${esc(c.phone)}" data-name="${esc(name)}">افتح المحادثة</button> <button class="small ghost wa-done" data-phone="${esc(c.phone)}">اتردّ عليها</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 // no answer in four hours, or the message never reached her: someone has to call
@@ -48,7 +48,7 @@ export function calls({ esc, ago, initial }) {
   return `<h2>ما ردوش على واتساب، اتصل بيهم <span class="n">${list.length}</span></h2>
     <div class="card table replies"><table><thead><tr><th>العميلة</th><th>السبب</th><th class="end"></th></tr></thead><tbody>${list.map(o => `<tr>
       <td><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.no)}</span></div></div></td>
-      <td>${of(o.no).state === 'failed' ? 'الرسالة ما وصلتش' : 'عدّى 4 ساعات من غير رد'}<span class="sub-t">طلبت ${ago(o.createdAt)}</span></td>
+      <td>${of(o.no).state === 'failed' ? 'الرسالة ما وصلتش' : 'عدّى 4 ساعات من غير رد'} <span class="sub-t">طلبت ${ago(o.createdAt)}</span></td>
       <td class="end"><a class="btn small" style="text-decoration:none" href="tel:${esc(o.phone.replace(/[^\d+]/g, ''))}">اتصال <span class="en" dir="ltr">${esc(o.phone)}</span></a> <button class="small ghost wa-order" data-no="${esc(o.no)}">افتح الطلب</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 // inside the order: where the confirmation stands

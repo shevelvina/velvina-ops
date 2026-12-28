@@ -1,11 +1,11 @@
-import * as S from './store.js?v=54';
-import * as XL from './excel.js?v=54';
-import './menu.js?v=54';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=54';
-import { thumb, loadPhotos } from './photos.js?v=54';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=54';
-import * as RV from './reviews.js?v=54';
-import * as WA from './whatsapp.js?v=54';
+import * as S from './store.js?v=55';
+import * as XL from './excel.js?v=55';
+import './menu.js?v=55';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=55';
+import { thumb, loadPhotos } from './photos.js?v=55';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=55';
+import * as RV from './reviews.js?v=55';
+import * as WA from './whatsapp.js?v=55';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -94,6 +94,8 @@ function renderNav(v) {
   const waitN = canSee('support') && talks() ? WA.chats().length : 0, counts = { orders: newCount, support: waitN, reviews: canSee('reviews') ? RV.waiting() : 0 };
   $('#nav').innerHTML = NAV.map(([g, items]) => [g, items.filter(([k]) => canSee(k))]).filter(([, items]) => items.length).map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, t, soon]) =>
     `<a data-view="${k}" data-label="${t}" class="${k===v?'on':''} ${soon?'soon':''} ${PRIMARY.includes(k)?'':'extra'}">${icon(k)}<span>${t}</span>${counts[k]?`<span class="count">${counts[k]}</span>`:''}</a>`).join('')).join('');
+  // phone: everything past the four main pages opens in one sheet above the bar
+  $('#nav').insertAdjacentHTML('beforeend', `<div class="nav-more">${[...$('#nav').querySelectorAll('a.extra')].map(a => a.outerHTML.replace(/\bextra\b/, '')).join('')}</div>`);
   const extraOn = [...$('#nav').querySelectorAll('a.extra')].some(a => a.classList.contains('on'));
   $('#nav').insertAdjacentHTML('beforeend', `<a class="more ${extraOn?'on':''}" data-label="المزيد"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>المزيد</span>${waitN + counts.reviews ? `<span class="count">${waitN + counts.reviews}</span>` : ''}</a>`);
   $('#nav').classList.remove('open');
@@ -156,11 +158,13 @@ function printOrders(list) {
   w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 300);
 }
 let flashNo = null;
+// phone: each table row also carries one cell laid out for a narrow screen (.m-row); mobile.css shows it and hides the rest
+const mRow = (title, side, ...lines) => `<td class="m-row"><div class="m-1"><span class="m-t">${title}</span><span class="m-s">${side}</span></div>${lines.filter(Boolean).map(l => `<div class="m-2">${l}</div>`).join('')}</td>`;
 // full: the orders page, with creation date and source in their own columns
 function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '', full = false } = {}) {
   if (!rows.length) return `<div class="card">${empty(emptyT, emptyS, 'orders')}${full ? `<div style="text-align:center;margin:-24px 0 28px"><button class="small new-wa">${icon('plus')}أوردر جديد</button></div>` : ''}</div>`;
   const all = rows.every(o => picked.has(o.no));
-  return `<div class="card table"><table class="${full?'full':''}">
+  return `<div class="card table"><table class="m-cards ${full?'full':''}">
     <thead><tr><th class="sel"><input type="checkbox" class="cb pick-all" ${all?'checked':''} aria-label="اختار الكل"></th><th>الأوردر</th>${full?'<th>التاريخ</th><th>المصدر</th>':''}<th>العميلة</th><th class="c-prod">المنتجات</th><th>التوصيل</th><th>الحالة</th><th class="end">الإجمالي</th></tr></thead>
     <tbody>${rows.map(o => `<tr class="click ${picked.has(o.no)?'picked':''} ${flashNo===o.no?'flash':''}" data-no="${esc(o.no)}">
       <td class="sel"><input type="checkbox" class="cb pick" data-no="${esc(o.no)}" ${picked.has(o.no)?'checked':''} aria-label="اختار"></td>
@@ -170,12 +174,16 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
       <td class="c-prod" ${full ? `title="${lineTxt(o)}"` : ''}>${full ? `<div class="who">${o.lines[0] ? thumb(S.item(o.lines[0].sku)) : ''}<div>${prodTxt(o)}</div></div>` : `<span class="en">${lineTxt(o)}</span>`}</td>
       <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${payTxt(o, ' · لسه')}</span></td>
       <td class="c-st"><span class="st-l">${pill(o.status)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" title="${esc(o.team.at(-1).text)}">${icon('support')}</span>` : ''}</span>${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}${latePill(o)}</td>
+      ${mRow(esc(o.name), egp(o.total), `<span class="m-cut en">${lineTxt(o)}</span>`, `${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)} · ${payTxt(o, ' · لسه')}`,
+        `<span class="m-st">${pill(o.status)}${latePill(o)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" aria-label="فيه ملاحظة">${icon('support')}</span>` : ''}</span><span class="m-id"><bdi class="en">${esc(o.no)}</bdi> · ${ago(o.createdAt)}</span>`,
+        `${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}`,
+        [S.isTest(o) ? '<span class="tagx test">تجربة</span>' : '', full && S.sourceName(o) !== 'سايت' ? S.sourceName(o) : '', o.tracking ? `بوليصة <bdi class="en">${esc(o.tracking)}</bdi>` : ''].filter(Boolean).join(' · '))}
       <td class="end c-tot">${egp(o.total)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function stockTable(items) {
   const res = S.reserved(), prod = items.some(i => i.kind === 'product');
-  return `<div class="card table"><table>
+  return `<div class="card table"><table class="m-act">
     <thead><tr><th>الصنف</th><th>على الرف</th>${prod?'<th>محجوز</th><th>متاح</th>':''}<th>الحد الأدنى</th><th>الحالة</th><th class="end"></th></tr></thead>
     <tbody>${items.map(i => { const low = i.stock <= i.min, pct = Math.max(0, Math.min(100, i.min ? i.stock / (i.min*3) * 100 : 100)), r = res[i.sku] || 0, av = i.stock - r;
       return `<tr><td><div class="who">${thumb(i)}<div><span class="main-t en">${esc(i.name)}</span><span class="sub-t"><span class="en">${esc(i.sku)}</span>${S.isOff(i) ? ' · متوقف على Shopify' : i.shopStatus === 'DRAFT' ? ' · مسودة على Shopify' : i.toShopify ? ' · بيتضاف على Shopify' : ''}</span></div></div></td>
@@ -183,6 +191,7 @@ function stockTable(items) {
       ${prod?`<td class="num" style="text-align:right">${r||'—'}</td><td class="num" style="text-align:right;${av<0?'color:var(--bad)':''}">${av}</td>`:''}
       <td class="num" style="text-align:right">${i.min}</td>
       <td>${low ? '<span class="pill low"><i class="dot"></i>اطلب دلوقتي</span>' : '<span class="pill ok"><i class="dot"></i>كويس</span>'}</td>
+      ${mRow(`<span class="en">${esc(i.name)}</span>`, '', `<span class="${low?'stuck':''}">على الرف <b class="num">${i.stock}</b></span>${prod ? ` · متاح ${av}` : ''} · الحد ${i.min}`, `<span class="meter ${low?'low':''}"><span class="bar"><i style="width:${pct}%"></i></span></span>`)}
       <td class="end"><button class="small ghost adj" data-sku="${i.sku}">تعديل</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
@@ -303,11 +312,11 @@ const views = {
   discounts() {
     const rs = S.rules(), list = rs?.discounts || [], on = list.filter(d => dState(d) === 'on'), rest = list.filter(d => dState(d) !== 'on'), can = isManager();
     const row = d => { const st = dState(d);
-      return `<tr><td><b>${esc(d.title)}</b>${d.kind === 'other' ? `<span class="sub-t">${esc(d.why)} · على الموقع بس، مش بيتحسب هنا</span>` : ''}</td><td>${d.kind === 'other' ? '—' : dValue(d)}</td><td>${d.kind === 'other' ? '—' : dNeed(d)}</td>
-        <td>${d.pids ? d.pids.map(p => esc(S.data().items.find(i => i.shopifyId === p)?.name || 'منتج')).join('، ') : 'كل المنتجات'}</td>
-        <td><span class="pill ${st === 'on' ? 'ok' : ''}"><i class="dot"></i>${{ on: 'شغال', soon: `هيبدأ ${date(d.startsAt)}`, off: 'واقف' }[st]}</span></td>
+      return `<tr><td><b>${esc(d.title)}</b>${d.kind === 'other' ? `<span class="sub-t">${esc(d.why)} · على الموقع بس، مش بيتحسب هنا</span>` : ''}</td><td data-l="القيمة">${d.kind === 'other' ? '—' : dValue(d)}</td><td data-l="الشرط">${d.kind === 'other' ? '—' : dNeed(d)}</td>
+        <td data-l="على">${d.pids ? d.pids.map(p => esc(S.data().items.find(i => i.shopifyId === p)?.name || 'منتج')).join('، ') : 'كل المنتجات'}</td>
+        <td data-l="الحالة"><span class="pill ${st === 'on' ? 'ok' : ''}"><i class="dot"></i>${{ on: 'شغال', soon: `هيبدأ ${date(d.startsAt)}`, off: 'واقف' }[st]}</span></td>
         <td class="end">${can ? `${d.kind === 'other' ? '' : `<button class="small d-edit" data-id="${esc(d.id)}">تعديل</button> `}<button class="small ghost d-sw" data-id="${esc(d.id)}" data-to="${st === 'off' ? 'on' : 'off'}">${st === 'off' ? 'شغّل' : 'وقّف'}</button>` : ''}</td></tr>`; };
-    const table = l => `<div class="card table"><table><thead><tr><th>الخصم</th><th>القيمة</th><th>الشرط</th><th>على إيه</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`;
+    const table = l => `<div class="card table"><table class="m-lab"><thead><tr><th>الخصم</th><th>القيمة</th><th>الشرط</th><th>على إيه</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`;
     return `<div class="head"><div><h1 class="ar">الخصومات</h1><p class="note">نفس خصومات Shopify اللي بتتطبق لوحدها. أي تعديل هنا بيسمّع هناك، والعكس. الأوردر بياخد أحسن خصم ليه.</p></div><span class="grow"></span>${can && rs ? `<button class="primary" id="d-new">${icon('plus')}خصم جديد</button>` : ''}</div>
       ${!rs ? `<div class="card">${empty('لسه مش مربوط بـ Shopify', 'الخصومات هتظهر هنا أول ما الربط يشتغل.', 'discounts')}</div>` : `
       <h2>شغالة دلوقتي <span class="n">${on.length}</span></h2>${on.length ? table(on) : `<div class="card">${empty('مفيش خصومات شغالة', '', 'discounts')}</div>`}
@@ -323,23 +332,24 @@ const views = {
     return `
       <div class="head"><div><h1 class="ar">المخزون</h1></div>
         <span class="grow"></span>${isManager() ? `<button id="new-prod">${icon('plus')}منتج جديد</button>` : ''}<button class="primary" id="new-batch">${icon('plus')}دفعة تصنيع</button></div>
-      <div class="kpis">
+      <div class="kpis m-hide">
         ${prods.map(i => kpi(`<span class="en">${esc(i.name)}</span>`, `<span class="num">${i.stock}</span>`, i.stock <= i.min ? `تحت الحد (${i.min})` : `الحد الأدنى ${i.min}`, { alert: i.stock <= i.min })).join('')}
         ${kpi('إجمالي المنتج الجاهز', `<span class="num">${total}</span>`, `${prods.length} منتجات`)}
       </div>
-      <h2>المنتجات</h2>${stockTable(prods)}
+      <h2>المنتجات<span class="m-only note">${total} قطعة جاهزة</span></h2>${stockTable(prods)}
       <h2>مستلزمات التعبئة</h2>${stockTable(pk)}
       <h2>دفعات التصنيع <span class="n">${d.batches.length}</span></h2>
-      ${d.batches.length ? `<div class="card table"><table><thead><tr><th>الدفعة</th><th>الصنف</th><th>الكمية</th><th>المورّد</th><th>متوقع</th><th>المرحلة</th><th class="end"></th></tr></thead><tbody>
+      ${d.batches.length ? `<div class="card table"><table class="m-foot-act"><thead><tr><th>الدفعة</th><th>الصنف</th><th>الكمية</th><th>المورّد</th><th>متوقع</th><th>المرحلة</th><th class="end"></th></tr></thead><tbody>
         ${d.batches.map(b => { const nx = steps[steps.indexOf(b.status)+1];
           return `<tr><td class="num" style="text-align:right">#${b.id}</td><td class="en">${esc(S.item(b.sku).name)}</td><td class="num" style="text-align:right">${b.countedQty ?? b.qty}</td>
           <td>${esc(b.supplier)||'—'}</td><td>${b.expected?date(b.expected):'—'}</td><td><span class="pill ${b.status==='counted'?'ok':''}"><i class="dot"></i>${S.BATCH[b.status]}</span></td>
+          ${mRow(`<span class="en">${esc(S.item(b.sku).name)}</span>`, `<span class="pill ${b.status==='counted'?'ok':''}"><i class="dot"></i>${S.BATCH[b.status]}</span>`, `دفعة ${b.id} · ${b.countedQty ?? b.qty} قطعة${b.expected ? ` · متوقعة ${date(b.expected)}` : ''}`, esc(b.supplier || ''))}
           <td class="end">${nx ? `<button class="small adv-batch" data-id="${b.id}">${S.BATCH[nx]} ←</button>` : ''}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="card">${empty('مفيش دفعات لسه', 'أول ما المصنع يأكد طلبية، سجّلها هنا.')}</div>`}
       <h2>آخر الحركات</h2>
       ${d.moves.length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>السبب</th><th class="end">المرجع</th></tr></thead><tbody>
         ${d.moves.slice(0,25).map(m => `<tr><td>${date(m.at)}</td><td class="en">${esc(S.item(m.sku).name)}</td>
-        <td><span class="num" style="color:${m.delta>0?'var(--ok)':'var(--text-2)'}">${m.delta>0?'+':''}${m.delta}</span></td><td>${MOVE[m.reason]}</td><td class="end en">${esc(m.ref)}</td></tr>`).join('')}
+        <td><span class="num" style="color:${m.delta>0?'var(--ok)':'var(--text-2)'}">${m.delta>0?'+':''}${m.delta}</span></td><td>${MOVE[m.reason]}</td>${mRow(`<span class="en">${esc(S.item(m.sku).name)}</span>`, `<span class="num" style="color:${m.delta>0?'var(--ok)':'inherit'}">${m.delta>0?'+':'−'}${Math.abs(m.delta)}</span>`, `${MOVE[m.reason]}${m.ref ? ` · <bdi class="en">${esc(m.ref)}</bdi>` : ''} · ${date(m.at)}`)}<td class="end en">${esc(m.ref)}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card">${empty('مفيش حركات لسه')}</div>`}`;
   },
 
@@ -370,6 +380,7 @@ const views = {
           <td><span class="num">${c.orders.length}</span><span class="sub-t">${c.delivered} اتسلم</span></td>
           <td>${ago(c.last)}</td>
           <td><div style="display:flex;gap:4px;flex-wrap:wrap">${c.tags.map(tagPill).join('') || '—'}</div></td>
+          ${mRow(esc(c.name), c.spent ? egp(c.spent) : '', `<bdi class="en">${esc(c.phone)}</bdi> · ${esc(c.gov) || 'استلام من عندنا'}`, `<span>${c.orders.length === 1 ? 'أوردر واحد' : c.orders.length === 2 ? 'أوردرين' : c.orders.length < 11 ? `${c.orders.length} أوردرات` : `${c.orders.length} أوردر`} · ${c.delivered ? `${c.delivered} اتسلم` : 'لسه ما استلمتش'} · ${ago(c.last)}</span>`, c.tags.filter(t => t[0] !== 'new').map(tagPill).join(' '))}
           <td class="end">${egp(c.spent)}</td></tr>`).join('')}</tbody></table></div>`
       : `<div class="card">${empty(cq2 ? 'مفيش نتايج' : 'مفيش عملاء لسه', cq2 ? '' : 'أول أوردر هيعمل ملف للعميلة لوحده.', 'customers')}</div>`}`;
   },
@@ -382,8 +393,9 @@ const views = {
     if (supTab === 'followup') {
       const row = (x, act) => `<tr><td><div class="who"><span class="av">${initial(x.o.name)}</span><div><span class="main-t">${esc(x.o.name)}</span><span class="sub-t en">${esc(x.o.phone)}</span></div></div></td>
         <td><span class="en">${lineTxt(x.o)}</span><span class="sub-t en">${esc(x.o.no)}</span></td><td>من ${x.d} يوم</td>
+        ${mRow(esc(x.o.name), `<span class="m-q">من ${x.d} يوم</span>`, `<span class="m-cut en">${lineTxt(x.o)}</span>`, `<bdi class="en">${esc(x.o.phone)}</bdi> · <bdi class="en">${esc(x.o.no)}</bdi>`)}
         <td class="end">${act ? `<button class="small primary fu" data-no="${esc(x.o.no)}">${icon('wa')}ابعت الرسالة</button>` : `<span class="pill ok"><i class="dot"></i>اتبعت ${date(x.done)}</span>`}</td></tr>`;
-      const tbl = (rows, act) => `<div class="card table"><table><thead><tr><th>العميلة</th><th>المنتجات</th><th>استلمت</th><th class="end"></th></tr></thead><tbody>${rows.map(x => row(x, act)).join('')}</tbody></table></div>`;
+      const tbl = (rows, act) => `<div class="card table"><table class="m-foot-act"><thead><tr><th>العميلة</th><th>المنتجات</th><th>استلمت</th><th class="end"></th></tr></thead><tbody>${rows.map(x => row(x, act)).join('')}</tbody></table></div>`;
       body = `
         <h2>مستحق النهارده <span class="n">${due.length}</span></h2>${due.length ? tbl(due, true) : `<div class="card">${empty('مفيش حد مستحق النهارده', 'أول ما يعدّي 14 يوم على استلام أي أوردر هيظهر هنا.', 'support')}</div>`}
         ${soon.length ? `<h2>جاي قريب <span class="n">${soon.length}</span></h2>${tbl(soon, false).replace(/<span class="pill ok">.*?<\/span>/g, '')}` : ''}
@@ -391,13 +403,14 @@ const views = {
     } else if (supTab === 'tickets') {
       body = `<div class="bar" style="display:flex;margin-bottom:12px"><span style="flex:1"></span>
           <button class="primary" id="new-ticket">${icon('plus')}طلب جديد</button></div>
-        ${tk.length ? `<div class="card table"><table><thead><tr><th>#</th><th>العميلة</th><th>النوع</th><th>السبب</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
+        ${tk.length ? `<div class="card table"><table class="m-foot-act"><thead><tr><th>#</th><th>العميلة</th><th>النوع</th><th>السبب</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
           ${tk.map(t => `<tr><td class="num" style="text-align:right">#${t.id}<span class="sub-t en">${esc(t.orderNo)}</span></td>
             <td><span class="main-t">${esc(t.name)}</span><span class="sub-t">${ago(t.createdAt)}</span></td>
             <td>${S.TICKET_TYPE[t.type]}</td><td>${esc(t.reason)}${t.note?`<span class="sub-t">${esc(t.note)}</span>`:''}</td>
             <td><span class="pill ${t.status==='resolved'?'ok':t.status==='rejected'?'low':t.status==='open'?'new':''}"><i class="dot"></i>${S.TICKET[t.status]}</span></td>
+            ${mRow(esc(t.name), `<span class="pill ${t.status==='resolved'?'ok':t.status==='rejected'?'low':t.status==='open'?'new':''}"><i class="dot"></i>${S.TICKET[t.status]}</span>`, `${S.TICKET_TYPE[t.type]} · ${esc(t.reason)}`, esc(t.note || ''), `<bdi class="en">${esc(t.orderNo)}</bdi> · ${ago(t.createdAt)}`)}
             <td class="end"><div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
-              <a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(t.phone)}">${icon('wa')}</a>
+              <a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(t.phone)}" aria-label="واتساب">${icon('wa')}<span class="m-only">واتساب</span></a>
               ${S.TICKET_NEXT[t.status].map(s => `<button class="small ${s==='rejected'?'ghost danger':''} tk" data-id="${t.id}" data-to="${s}">${S.TICKET[s]}</button>`).join('')}</div></td></tr>`).join('')}
         </tbody></table></div>` : `<div class="card">${empty('مفيش طلبات', 'لما عميلة تطلب ترجّع أو تبدّل، سجّلها هنا.', 'support')}</div>`}`;
     } else {
@@ -420,11 +433,11 @@ const views = {
     const t = teamCache || [];
     return `<div class="head"><div><h1 class="ar">الفريق</h1></div>
         <span class="grow"></span>${isAdminUser() ? `<button class="primary" id="invite">${icon('plus')}دعوة شخص</button>` : ''}</div>
-      ${teamCache ? `<div class="card table"><table><thead><tr><th>الشخص</th><th>الدور</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
+      ${teamCache ? `<div class="card table"><table class="m-lab"><thead><tr><th>الشخص</th><th>الدور</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
         ${t.map(m => `<tr><td><div class="who">${face(m.email, m.name)}<div><span class="main-t">${esc(m.name)}</span><span class="sub-t en">${esc(m.email)}${S.profileOf(m.email).phone ? ` · ${esc(S.profileOf(m.email).phone)}` : ''}</span></div></div></td>
-          <td>${locked(m.email) || !isAdminUser() ? (ROLE[m.role] || m.role)
+          <td data-l="الدور">${locked(m.email) || !isAdminUser() ? (ROLE[m.role] || m.role)
             : `<select class="tm-role" data-e="${esc(m.email)}" style="width:auto;padding:5px 10px 5px 30px">${Object.entries(ROLE).map(([k,v]) => `<option value="${k}" ${k===m.role?'selected':''}>${v}</option>`).join('')}</select>`}</td>
-          <td>${m.active ? '<span class="pill ok"><i class="dot"></i>شغال</span>' : '<span class="pill low"><i class="dot"></i>متوقف</span>'}</td>
+          <td data-l="الحالة">${m.active ? '<span class="pill ok"><i class="dot"></i>شغال</span>' : '<span class="pill low"><i class="dot"></i>متوقف</span>'}</td>
           <td class="end">${!isAdminUser() ? '' : `<div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
             ${m.active ? `<button class="small tm" data-a="reset" data-e="${esc(m.email)}">ابعت لينك باسورد جديد</button>` : ''}
             ${locked(m.email) ? '' : `<button class="small ghost ${m.active?'danger':''} tm" data-a="${m.active?'deactivate':'activate'}" data-e="${esc(m.email)}">${m.active?'إيقاف':'تشغيل'}</button>
@@ -447,6 +460,7 @@ const views = {
           <td style="white-space:nowrap">${time(r.at)}</td>
           <td>${nameOf(r.actor) ? `<div class="who" title="${esc(r.actor)}">${face(r.actor, nameOf(r.actor))}<span>${esc(nameOf(r.actor))}</span></div>` : `<span class="en" style="font-size:12px">${esc(r.actor)}</span>`}</td>
           <td>${describe(r)}</td>
+          ${mRow(describe(r), '', `${esc(nameOf(r.actor) || r.actor)} · ${time(r.at)} · ${TYPES[r.collection] || r.collection}`)}
           <td class="end"><span class="tagx">${TYPES[r.collection] || r.collection}</span></td></tr>`).join('')}
       </tbody></table></div>${rows.length >= 150 ? `<div class="actions" style="justify-content:center"><button id="af-more">أقدم</button></div>` : ''}` : `<div class="card">${empty('مفيش تعديلات')}</div>`}`;
   },
@@ -480,11 +494,11 @@ const views = {
       </tbody></table></div>
 
       <h2>هامش كل منتج<span class="grow"></span><span class="note">قبل الشحن والمصاريف</span></h2>
-      <div class="card table"><table><thead><tr><th>المنتج</th><th>السعر</th><th>تكلفة الوحدة</th><th>التغليف</th><th class="end">الهامش</th></tr></thead><tbody>
+      <div class="card table"><table class="m-lab"><thead><tr><th>المنتج</th><th>السعر</th><th>تكلفة الوحدة</th><th>التغليف</th><th class="end">الهامش</th></tr></thead><tbody>
         ${prods.map(i => { const c = unitCost(i.sku), pk = packFor(i.sku), m = i.price - c - pk;
-          return `<tr><td class="en">${esc(i.name)}</td><td>${egp(i.price)}</td>
-          <td>${i.kind === 'bundle' ? `<span class="note">${egp(c)}</span>` : `<input class="ucost num" data-sku="${i.sku}" type="number" min="0" value="${costs[i.sku] ?? ''}" placeholder="—" style="width:90px;text-align:center" ${canEdit ? '' : 'disabled'}>`}</td>
-          <td>${egp(pk)}</td><td class="end">${c ? `${egp(m)} <span class="sub-t">${Math.round(m / i.price * 100)}%</span>` : '<span class="note">حط التكلفة</span>'}</td></tr>`; }).join('')}
+          return `<tr><td class="en">${esc(i.name)}</td><td data-l="السعر">${egp(i.price)}</td>
+          <td data-l="تكلفة الوحدة">${i.kind === 'bundle' ? `<span class="note">${egp(c)}</span>` : `<input class="ucost num" data-sku="${i.sku}" type="number" min="0" value="${costs[i.sku] ?? ''}" placeholder="—" style="width:90px;text-align:center" ${canEdit ? '' : 'disabled'}>`}</td>
+          <td data-l="التغليف">${egp(pk)}</td><td class="end" data-l="الهامش">${c ? `${egp(m)} <span class="sub-t">${Math.round(m / i.price * 100)}%</span>` : '<span class="note">حط التكلفة</span>'}</td></tr>`; }).join('')}
         <tr><td colspan="5"><label class="z-f" style="justify-content:flex-start;gap:10px">
           <span>كارت + شنطة للأوردر</span><input class="pcost num" data-k="pack" type="number" min="0" value="${costs.pack ?? ''}" placeholder="—" ${canEdit ? '' : 'disabled'}>
           <span>علبة Trio</span><input class="pcost num" data-k="triobox" type="number" min="0" value="${costs.triobox ?? ''}" placeholder="—" ${canEdit ? '' : 'disabled'}></label></td></tr>
@@ -492,12 +506,12 @@ const views = {
 
       <h2>تحويلات Bosta <span class="n">${S.finList('fin_settlements').length}</span><span class="grow"></span><span class="note">بتتحوّل كل أربع</span></h2>
       ${S.finList('fin_settlements').length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>الأوردرات</th><th>الملاحظة</th><th class="end">المبلغ</th></tr></thead><tbody>
-        ${S.finList('fin_settlements').slice(0, 20).map(t => `<tr><td>${date(t.date)}</td><td><span class="num">${t.orders.length}</span></td><td>${esc(t.note) || '—'}</td><td class="end">${egp(t.amount)}</td></tr>`).join('')}
+        ${S.finList('fin_settlements').slice(0, 20).map(t => `<tr><td>${date(t.date)}</td><td><span class="num">${t.orders.length}</span></td><td>${esc(t.note) || '—'}</td>${mRow(date(t.date), egp(t.amount), `${t.orders.length} أوردر${t.note ? ` · ${esc(t.note)}` : ''}`)}<td class="end">${egp(t.amount)}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card">${empty('مفيش تحويلات لسه')}</div>`}
 
       <h2>${isDay(finMonth) ? 'مصاريف اليوم' : 'مصاريف الشهر'} <span class="n">${exps.length}</span></h2>
       ${exps.length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>البند</th><th>ملاحظة</th><th class="end">المبلغ</th></tr></thead><tbody>
-        ${exps.map(e => `<tr><td>${date(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note) || '—'}</td><td class="end">${egp(e.amount)}</td></tr>`).join('')}
+        ${exps.map(e => `<tr><td>${date(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.note) || '—'}</td>${mRow(esc(e.category), egp(e.amount), `${date(e.date)}${e.note ? ` · ${esc(e.note)}` : ''}`)}<td class="end">${egp(e.amount)}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card">${empty(isDay(finMonth) ? 'مفيش مصاريف اليوم ده' : 'مفيش مصاريف الشهر ده')}</div>`}`;
   },
 
@@ -727,7 +741,7 @@ function openDrawer(no) {
       ${o.status === 'postponed' ? '<div class="card d-card note">العميل طلب يستلم بعدين. القطعة محجوزة له، ولما يطلبه دوس <b>أكّد الأوردر</b>.</div>' : ''}
       ${o.status === 'editing' ? `<div class="card d-card note"><p style="margin:0 0 10px">التعديل لسه ما وصلش Shopify. لما تخلص دوس <b>أكّد التعديل</b>، والأوردر والمخزون هيتعدّلوا هناك.</p><button class="small" id="d-drop">رجّعه زي ما كان</button></div>` : ''}
       <div class="d-sec"><h4>العميلة</h4><div class="card d-card">
-        <div class="who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
+        <div class="who d-who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
           <a class="btn small" style="margin-inline-start:auto;text-decoration:none" href="tel:${esc(o.phone.replace(/[^\d+]/g,''))}">اتصال</a>
           <a class="btn small" style="text-decoration:none" href="${wa}" target="_blank" rel="noopener">${icon('wa')}واتساب</a></div>
         <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select>
@@ -736,7 +750,7 @@ function openDrawer(no) {
         ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}${isManager() ? `<button class="small ghost" id="d-test" style="margin-top:10px">${S.isTest(o) ? 'ده أوردر حقيقي' : 'علّمه أوردر تجربة'}</button>` : ''}</div></div>
       ${WA.section(o, { esc, time, talks: talks() })}
       <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
-        ${o.lines.map(l => `<div class="ln"><span class="who">${thumb(S.item(l.sku))}<span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span></span>${egp(l.price*l.qty)}</div>`).join('')}
+        ${o.lines.map(l => `<div class="ln"><span class="who">${thumb(S.item(l.sku))}<span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span></span><span class="ln-p">${egp(l.price*l.qty)}</span></div>`).join('')}
         ${offOf(o) ? `<div class="ln" style="color:var(--ok)"><span>${esc(o.discountTitle || 'خصم')}</span><span>−${egp(offOf(o))}</span></div>` : ''}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         ${o.deposit ? `<div class="ln" style="color:var(--text-2)"><span>ديبوزت اتدفع</span><span>− ${egp(o.deposit)}</span></div>` : ''}
@@ -864,7 +878,7 @@ function orderForm(source, edit = null) {
         <div class="ship-only"><label class="f">المحافظة</label><select name="gov">${S.govs.map(g=>`<option>${g}</option>`).join('')}</select></div>
         <div><label class="f">الدفع</label><select name="payment"><option value="cod">عند الاستلام</option><option value="xpay">xpay (مدفوع)</option></select></div>
       </div>
-      <div class="ship-only"><label class="f">العنوان</label><input name="address" required placeholder="الحي، الشارع، رقم العمارة"></div>
+      <div class="ship-only"><label class="f">العنوان</label><textarea name="address" rows="2" required placeholder="الحي، الشارع، رقم العمارة"></textarea></div>
       <label class="f">المنتجات</label><div id="lines">${lrow}</div>
       <button type="button" class="ghost small" id="addline">${icon('plus')}منتج تاني</button>
       <label class="f">ملاحظات</label><textarea name="notes" rows="2"></textarea>
@@ -884,7 +898,7 @@ function orderForm(source, edit = null) {
     if (edit) return; const k = f.phone.value.replace(/\D/g,'').slice(-10); if (k.length < 10) return;
     const c = S.customers().find(c => c.key.slice(-10) === k), last = c?.orders.at(-1); if (!c) return;
     if (!f.name.value.trim()) f.name.value = c.name;
-    if (last && last.delivery !== 'pickup' && !f.address.value.trim()) { f.gov.value = last.gov; f.address.value = last.address; }
+    if (last && last.delivery !== 'pickup' && !f.address.value.trim().replace(/\s*\n\s*/g, '، ')) { f.gov.value = last.gov; f.address.value = last.address; }
     sum(); if (!c.vrobo) toast(`عميلة قديمة · ${c.orders.length} أوردر`);
   });
   const read = () => [...f.querySelectorAll('.lrow')].map(r => ({ sku:r.querySelector('select').value, qty:+r.querySelector('input').value||0 })).filter(l => l.qty>0);
@@ -902,9 +916,9 @@ function orderForm(source, edit = null) {
   $('#addline').onclick = () => { $('#lines').insertAdjacentHTML('beforeend', lrow); sum(); };
   $('#cx').onclick = () => modal.close();
   f.onsubmit = e => { e.preventDefault(); const pickup = f.delivery.value === 'pickup';
-    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتحفظ. دوس "أكّد التعديل" عشان يوصل Shopify`); openDrawer(edit.no); } catch (err) { fail(err.message); } return; }
+    if (edit) { try { S.editOrder(edit.no, { delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:f.gov.value, address:f.address.value.trim().replace(/\s*\n\s*/g, '، '), payment:f.payment.value, notes:f.notes.value, lines:read() }); closeModal(); toast(`اتحفظ. دوس "أكّد التعديل" عشان يوصل Shopify`); openDrawer(edit.no); } catch (err) { fail(err.message); } return; }
     const btn = f.querySelector('button.primary'); btn.disabled = true;
-    S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim(), payment:f.payment.value, notes:f.notes.value, lines:read() })
+    S.createOrder({ source, delivery:f.delivery.value, name:f.name.value.trim(), phone:f.phone.value.trim(), gov:pickup?'':f.gov.value, address:pickup?'':f.address.value.trim().replace(/\s*\n\s*/g, '، '), payment:f.payment.value, notes:f.notes.value, lines:read() })
       .then(o => { closeModal(); toast(`اتسجل ${o.no}`); }).catch(err => { btn.disabled = false; fail(err.message); }); };
 }
 
@@ -1232,8 +1246,8 @@ function render() {
   if (!canSee(v)) v = 'today';
   const changed = v !== lastView; lastView = v;
   renderNav(v);
-  $('#crumbs').innerHTML = `Velvina · <b>${TITLES[v]}</b>`;
-  $('#top-actions').innerHTML = `<button class="cmd-trigger" id="cmd-open">${icon('search')}<span>دوّر أو نفّذ أمر</span><kbd>⌘K</kbd></button>
+  $('#crumbs').innerHTML = `<span>Velvina · </span><b>${TITLES[v]}</b>`;
+  $('#top-actions').innerHTML = `<button class="cmd-trigger" id="cmd-open" aria-label="بحث">${icon('search')}<span>دوّر أو نفّذ أمر</span><kbd>⌘K</kbd></button>
     <button class="primary" id="new-wa">${icon('plus')}أوردر <kbd>N</kbd></button><button class="me-top" id="me-top" aria-label="حسابي">${face(S.myEmail(), meName() || 'ف')}</button>`;
   $('#me-top').onclick = () => location.hash = 'me'; paintMe();
   const y = scrollY;
@@ -1255,6 +1269,7 @@ function countUp() {
 function placeInd(animate) {
   const tabs = view.querySelector('.tabs'); if (!tabs) return;
   const ind = tabs.querySelector('.ind'), on = tabs.querySelector('button.on'); if (!on) return;
+  tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;   // the open tab stays in sight
   if (!animate) ind.style.transition = 'none';
   ind.style.transform = `translateX(${on.offsetLeft}px)`; ind.style.width = on.offsetWidth + 'px';
   if (!animate) requestAnimationFrame(() => ind.style.transition = '');
@@ -1653,4 +1668,22 @@ function boot() {
   loadPhotos(S.data().items); setInterval(() => loadPhotos(S.data().items), 36e5);
   look(); window.addEventListener('focus', () => look()); document.addEventListener('visibilitychange', () => look()); setInterval(() => look(170000), 180000);
 }
+// phone: the back gesture closes what is open on top (window, order, search) before it leaves the page
+const phone = matchMedia('(max-width:860px)'), isLayer = () => !!history.state?.layer;
+let backT = 0;
+const topLayer = () => document.querySelector('#ask[open]') || (modal.open && modal) || (cmdk.classList.contains('on') && cmdk) || (drawer.classList.contains('on') && drawer) || null;
+function syncBack() {
+  clearTimeout(backT);
+  if (!phone.matches) return;
+  if (topLayer()) { if (!isLayer()) history.pushState({ layer: 1 }, ''); }
+  else if (isLayer()) backT = setTimeout(() => { if (!topLayer() && isLayer()) history.back(); }, 120);
+}
+new MutationObserver(syncBack).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'class'] });
+window.addEventListener('popstate', () => {
+  const t = topLayer(); if (!t || isLayer()) return;
+  if (t === cmdk) closeCmd();
+  else if (t === drawer) closeDrawer();
+  else if (t.dispatchEvent(new Event('cancel', { cancelable: true }))) t.close();
+  setTimeout(syncBack);   // something under it may still be open
+});
 boot();
