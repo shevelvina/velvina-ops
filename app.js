@@ -1,5 +1,5 @@
-import * as S from './store.js?v=49';
-import * as XL from './excel.js?v=49';
+import * as S from './store.js?v=50';
+import * as XL from './excel.js?v=50';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -131,7 +131,7 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
     <thead><tr><th class="sel"><input type="checkbox" class="cb pick-all" ${all?'checked':''} aria-label="اختار الكل"></th><th>الأوردر</th>${full?'<th>تاريخ الإنشاء</th><th>المصدر</th>':''}<th>العميلة</th><th class="c-prod">المنتجات</th><th>التوصيل</th><th>الحالة</th><th class="end">الإجمالي</th></tr></thead>
     <tbody>${rows.map(o => `<tr class="click ${picked.has(o.no)?'picked':''} ${flashNo===o.no?'flash':''}" data-no="${esc(o.no)}">
       <td class="sel"><input type="checkbox" class="cb pick" data-no="${esc(o.no)}" ${picked.has(o.no)?'checked':''} aria-label="اختار"></td>
-      <td class="c-no"><span class="main-t en">${esc(o.no)}</span>${full?'':`<span class="sub-t">${ago(o.createdAt)}</span>`}${isLate(o)?'<span class="pill low late"><i class="dot"></i>متأخر</span>':''}</td>
+      <td class="c-no"><span class="main-t en">${esc(o.no)}</span>${full?'':`<span class="sub-t">${ago(o.createdAt)}</span>`}${o.tracking?`<span class="sub-t">بوليصة <bdi class="en">${esc(o.tracking)}</bdi></span>`:''}${isLate(o)?'<span class="pill low late"><i class="dot"></i>متأخر</span>':''}</td>
       ${full?`<td class="c-date">${fullDate(o.createdAt)}<span class="sub-t">${ago(o.createdAt)}</span></td><td class="c-src"><span class="tagx">${S.sourceName(o)}</span></td>`:''}
       <td class="c-who"><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
       <td class="c-prod"><span class="en">${lineTxt(o)}</span></td>
@@ -615,18 +615,8 @@ function openDrawer(no) {
     if (Object.keys(p).some(k => (o[k] || '') !== p[k])) { S.updateOrder(no, p); toast('اتحفظ'); } };
   $('#asg').onchange = persist;
   $('#trk') && ($('#trk').onchange = () => { persist(); if (['awb','packing'].includes(o.status)) openDrawer(no); });   // the number decides which steps are open
-  const printAwb = async () => {
-    toast('بنجيب البوليصة…');
-    const { pdf } = await S.bostaCall('awb', no);
-    const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0));
-    window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
-  };
-  $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await printAwb(); } catch (err) { fail(err.message); } e.target.disabled = false; });
-  $('#b-create') && ($('#b-create').onclick = async e => {
-    if (!await ask(`نعمل شحنة Bosta لـ ${o.no}؟${o.payment === 'cod' && !o.paid && S.codOf(o) ? ` المندوب هيحصّل ${S.codOf(o)} ج.` : ''}`)) return;
-    e.target.disabled = true; persist();
-    try { mine(no); const r = await S.bostaCall('create', no); if (curNo === no) openDrawer(no); toast(`اتعملت البوليصة ${r.tracking}`); setTimeout(() => printAwb().catch(err => fail(err.message)), 1500); }
-    catch (err) { fail(err.message); e.target.disabled = false; } });
+  $('#b-awb') && ($('#b-awb').onclick = async e => { e.target.disabled = true; try { await awbPdf([no]); } catch (err) { fail(err.message); } e.target.disabled = false; });
+  $('#b-create') && ($('#b-create').onclick = () => { persist(); makeLabels([o]); });
   $('#d-arch') && ($('#d-arch').onclick = () => { persist(); hideDrawer(); archive([no], !S.isArchived(o)); });
   $('#d-pack').onclick = () => printPacking([o]);
   $('#d-edit') && ($('#d-edit').onclick = () => { persist(); try { if (o.status !== 'editing') S.startEdit(no); } catch (err) { return fail(err.message); } hideDrawer(); orderForm(o.source, S.data().orders.find(x => x.no === no)); });
@@ -645,6 +635,7 @@ function openDrawer(no) {
     persist(); const to = b.dataset.to;
     if (to === 'packing' && S.shortages(no).length && !await ask('المخزون مش مكفّي الأوردر ده. تجهّزه برضه؟')) return;
     if (to === 'handed_to_bosta' && !$('#trk')?.value.trim() && !await ask('مفيش رقم شحنة. تكمّل؟')) return;
+    if (to === 'awb' && S.cloud && !o.tracking) return makeLabels([o]);   // the label step is the label itself: no number, no move
     if (to === 'cancelled') return cancelForm(no);
     if (o.status === 'vrobo' && to === 'confirmed' && !o.paid) return depositForm(no);
     if (to === 'editing') { try { S.startEdit(no); render(); openDrawer(no); toast(`${no} ← ${S.STATUS.editing}`); } catch (err) { fail(err.message); } return; }
@@ -1121,11 +1112,11 @@ function renderBulk() {
   const b = $('#bulk'), list = S.data().orders.filter(o => picked.has(o.no));
   if (!list.length) { b.classList.remove('on'); return; }
   const common = list.map(o => S.nextFor(o)).reduce((a, n) => a.filter(s => n.includes(s)));
-  const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && ['awb','packing'].includes(o.status) && !o.tracking);
+  const bostaOK = S.cloud && list.every(o => o.delivery !== 'pickup' && ['awb','packing'].includes(o.status)) && list.some(o => !o.tracking);
   const awbOK = S.cloud && list.every(o => o.tracking);
   const shown = common.filter(s => s !== 'editing' && !(S.cloud && s === 'handed_to_bosta' && list.some(o => !o.tracking)) && !(s === 'confirmed' && list.some(o => ['editing', 'vrobo'].includes(o.status))));   // edits and deposits are confirmed one by one
   b.innerHTML = `<span class="n">${list.length} مختار</span>${shown.map(s => `<button class="small" data-bulk="${s}">${S.STATUS[s]}</button>`).join('')}
-    <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">شحنات Bosta</button>':''}${awbOK?'<button class="small" data-bulk="awb">البوالص</button>':''}
+    <button class="small" data-bulk="pack">قايمة التجهيز</button>${bostaOK?'<button class="small primary" data-bulk="bosta">اعمل البوالص</button>':''}${awbOK?'<button class="small" data-bulk="labels">اطبع البوالص</button>':''}
     ${list.every(S.canArchive)?'<button class="small" data-bulk="archive">انقل للأرشيف</button>':''}${list.every(S.isArchived)?'<button class="small" data-bulk="unarchive">رجّع من الأرشيف</button>':''}
     <button class="small" data-bulk="clear" aria-label="إلغاء">${icon('x')}</button>`;
   b.classList.add('on');
@@ -1134,7 +1125,8 @@ function renderBulk() {
     if (to === 'clear') { picked.clear(); render(); return; }
     if (to === 'archive' || to === 'unarchive') { picked.clear(); archive(list.map(o => o.no), to === 'archive'); return; }
     if (to === 'pack') { printPacking(list); return; }
-    if (to === 'bosta' || to === 'awb') { bulkBosta(list, to); return; }
+    if (to === 'labels') { toast('بنجيب البوالص…'); awbPdf(list.map(o => o.no)).catch(e => fail(e.message)); return; }
+    if (to === 'bosta' || (to === 'awb' && S.cloud && list.some(o => !o.tracking))) { list.forEach(o => { if (to === 'awb' && o.tracking) S.setStatus(o.no, 'awb'); }); makeLabels(list); return; }
     if ((['cancelled','failed','returned'].includes(to) || (to === 'delivered' && S.cloud)) && !await ask(`${S.STATUS[to]} لـ ${list.length} أوردر؟${to === 'delivered' ? ' هيتسجلوا متسلمين ومدفوعين على Shopify، ومفيش تراجع.' : ''}`, { danger: to !== 'delivered' })) return;
     if (['cancelled', 'returned'].includes(to) && S.cloud) {
       const bad = [], warns = []; let k = 0; b.querySelectorAll('button').forEach(x => x.disabled = true);
@@ -1146,21 +1138,34 @@ function renderBulk() {
   });
 }
 
+// labels as one PDF. The tab is opened by the click itself, before the wait: opened later, Chrome would block it
 async function awbPdf(nos) {
-  const { pdf } = await S.bostaCall('awb', nos[0], { nos });
-  const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0));
-  window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
+  const win = window.open('', '_blank');
+  try {
+    const { pdf } = await S.bostaCall('awb', nos[0], { nos });
+    const bytes = Uint8Array.from(atob(pdf.replace(/^data:.*?base64,/, '')), c => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    win ? win.location = url : fail('الكروم منع فتح البوليصة. اسمح بالنوافذ للموقع ده وجرّب تاني');
+  } catch (e) { win?.close(); throw e; }
 }
-async function bulkBosta(list, mode) {
-  if (mode === 'bosta') {
-    const cod = list.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + S.codOf(o), 0);
-    if (!await ask(`نعمل ${list.length} شحنة Bosta؟${cod ? ` تحصيل ${cod} ج.` : ''}`)) return;
-    const ok = [], bad = [];
-    for (const o of list) { toast(`${o.no}…`); try { mine(o.no); await S.bostaCall('create', o.no); ok.push(o.no); } catch (e) { bad.push(`${o.no}: ${e.message}`); } }
-    picked.clear(); render(); toast(`${ok.length} شحنة اتعملت${bad.length ? ` · ${bad.length} فشلت` : ''}`);
-    if (bad.length) fail(bad.join(' · '));
-    if (ok.length) setTimeout(() => awbPdf(ok).catch(e => fail(e.message)), 1500);
-  } else { toast('بنجيب البوالص…'); awbPdf(list.map(o => o.no)).catch(e => fail(e.message)); }
+// make the Bosta label: each order gets its number and moves to "awb" together, or stays where it is with the reason
+let making = false;
+async function makeLabels(list) {
+  const todo = list.filter(o => !o.tracking); if (making) return;
+  if (!todo.length) return toast('كلهم ليهم أرقام بوالص');
+  const cod = todo.filter(o => o.payment === 'cod' && !o.paid).reduce((s, o) => s + S.codOf(o), 0);
+  if (!await ask(`نعمل ${todo.length === 1 ? `بوليصة Bosta لـ ${todo[0].no}` : `${todo.length} بوليصة على Bosta`}؟ دي شحنة حقيقية.${cod ? ` المندوب هيحصّل ${cod} ج.` : ''}`, { ok: 'اعمل' })) return;
+  const ok = [], bad = [], stay = e => e.preventDefault(); let k = 0;
+  making = true; addEventListener('beforeunload', stay);
+  for (const o of todo) { toast(`بنعمل البوليصة ${++k} من ${todo.length}…`); mine(o.no);
+    try { const r = await S.bostaCall('create', o.no); ok.push([o.no, r.tracking]); } catch (e) { bad.push([o.no, e.message]); } }
+  making = false; removeEventListener('beforeunload', stay);
+  picked.clear(); render(); if (curNo) openDrawer(curNo);
+  openModal(`<div class="m-head"><h3>${ok.length ? `اتعملت ${ok.length} بوليصة` : 'البوليصة ما اتعملتش'}</h3></div>
+    <div class="m-body">${bad.length ? `<p style="color:var(--bad);margin:0 0 6px">${bad.length} ما اتعملوش، وفضلوا في مكانهم:</p>${bad.map(([n, m]) => `<div class="note"><bdi class="en">${esc(n)}</bdi>: ${esc(m)}</div>`).join('')}<br>` : ''}
+      ${ok.map(([n, t]) => `<div class="note"><bdi class="en">${esc(n)}</bdi>: رقم البوليصة <bdi class="en">${esc(t)}</bdi></div>`).join('')}</div>
+    <div class="m-foot">${ok.length ? `<button class="primary" id="lb-print">${icon('print')}اطبع ${ok.length === 1 ? 'البوليصة' : 'البوالص'}</button>` : ''}<button class="ghost" id="cx">قفل</button></div>`);
+  $('#cx').onclick = () => modal.close();
+  $('#lb-print') && ($('#lb-print').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { await awbPdf(ok.map(x => x[0])); } catch (err) { fail(err.message); } b.disabled = false; });
 }
 
 // ---------- command palette ----------
