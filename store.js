@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=44';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=45';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -120,6 +120,52 @@ export function shippingFee(subtotal, gov) {
   return r && r.fee != null ? Number(r.fee) : 0;
 }
 
+// ---- what an order costs under the shop's own rules (same code in store.js and shopify-create)
+// Shopify gives one automatic discount per order (the best one); free shipping joins it only when both allow that.
+function quote(rules, lines, gov, pickup, pidOf) {
+  const r2 = n => Math.round(n * 100) / 100, now = Date.now(), sum = ls => ls.reduce((t, l) => t + Number(l.price) * Number(l.qty), 0), count = ls => ls.reduce((t, l) => t + Number(l.qty), 0);
+  const gross = r2(sum(lines)), on = d => (!d.startsAt || Date.parse(d.startsAt) <= now) && (!d.endsAt || Date.parse(d.endsAt) > now), cut = [], free = [];
+  const zone = pickup ? null : rules.zones.find(z => z.govs.includes(gov)) || rules.zones.find(z => z.rest);
+  const feeAt = sub => { const ok = (zone?.rates || []).filter(r => (r.min == null || sub >= r.min) && (r.max == null || sub <= r.max)); return ok.length ? Math.min(...ok.map(r => r.price)) : null; };
+  for (const d of rules.discounts) if (d.kind !== 'other' && on(d)) {
+    const mine = d.pids ? lines.filter(l => d.pids.includes(String(pidOf(l.sku)))) : lines, base = sum(mine);
+    if (!mine.length || !(base > 0) || (d.minQty && count(mine) < d.minQty)) continue;
+    if (d.kind === 'ship') free.push(d);
+    else if (!d.minSub || base >= d.minSub) cut.push({ d, off: r2(Math.min(base, d.type === 'percent' ? base * d.value / 100 : d.value * (d.each ? count(mine) : 1))) });
+  }
+  const plans = [{ off: 0 }, ...cut].map(c => {
+    const sub = r2(gross - c.off), fee = pickup ? 0 : feeAt(sub);
+    const s = fee && free.find(f => (!f.minSub || sub >= f.minSub) && (f.maxShip == null || fee <= f.maxShip) && (!c.d || (c.d.withShip && f.withOrder)));
+    return { gross, discount: c.off, title: c.d?.title || '', subtotal: sub, fee: s ? 0 : fee || 0, freeBy: s ? s.title : '', noRate: !pickup && fee == null };
+  });
+  return plans.reduce((a, b) => b.subtotal + b.fee < a.subtotal + a.fee ? b : a);
+}
+
+// shipping prices and automatic discounts live in Shopify; db.shop_rules is our copy (see the shopify-rules function)
+export const rules = () => db.shop_rules || null;
+export const priceOf = (lines, gov, delivery) => {
+  if (db.shop_rules) return quote(db.shop_rules, lines, gov, delivery === 'pickup', sku => item(sku).shopifyId || '');
+  const gross = lines.reduce((t, l) => t + l.price * l.qty, 0), fee = delivery === 'pickup' ? 0 : shippingFee(gross, gov);   // not linked yet
+  return { gross, discount: 0, title: '', subtotal: gross, fee, freeBy: fee || delivery === 'pickup' || gross < db.settings.freeOver ? '' : 'شحن مجاني', noRate: delivery !== 'pickup' && gross < db.settings.freeOver && !db.rates.find(r => r.gov === gov && r.fee != null) };
+};
+export async function rulesCall(body) {
+  if (!cloud) throw new Error('مش متاح في النسخة التجريبية');
+  const { data, error } = await sb.functions.invoke('shopify-rules', { body });
+  let m = data?.error || '';
+  if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
+  if (m) throw new Error(m);
+  const before = JSON.stringify(sorted(db.shop_rules)), now = JSON.stringify(sorted(data.rules));
+  if (before !== now) applyRecord({ collection: 'shop_rules', id: 'main', data: data.rules });
+  return before !== now;
+}
+const sorted = x => Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted(x[k])])) : x;
+let rulesAt = 0;
+export async function freshRules(maxAge = 15000) {   // true when Shopify had something new
+  if (!cloud || !member || Date.now() - rulesAt < maxAge) return false;
+  rulesAt = Date.now();
+  try { return await rulesCall({ action: 'read' }); } catch (e) { console.warn('shop rules:', e.message); return false; }
+}
+
 // order numbers come from a database sequence in the cloud, so two people can't get the same one.
 // Hand-made orders use WA- (WhatsApp) or M- (manual) so they never clash with Shopify's #numbers.
 async function nextNo(source) {
@@ -129,9 +175,9 @@ async function nextNo(source) {
 }
 export async function createOrder({ source, via = '', delivery = 'bosta', name, phone, gov, address, payment, lines, notes }) {
   if (cloud) {   // every order gets its number from Shopify, so the whole system shares one series (#1001…)
-    const sub = lines.reduce((t, l) => t + item(l.sku).price * l.qty, 0), f = delivery === 'pickup' ? 0 : shippingFee(sub, gov);
+    const p = priceOf(lines.map(l => ({ ...l, price: item(l.sku).price })), gov, delivery);   // the server works it out again with Shopify's latest rules
     const { data, error } = await sb.functions.invoke('shopify-create', { body: { source, via, delivery, name, phone, gov, address, payment, notes: notes || '',
-      lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal: sub, fee: f, total: sub + f } });
+      lines: lines.map(l => ({ ...l, price: item(l.sku).price })), subtotal: p.subtotal, fee: p.fee, total: p.subtotal + p.fee, discountTitle: p.title } });
     let m = data?.error || '';
     if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
     if (!m) { applyRecord({ collection: 'orders', id: data.order.no, data: data.order }); const o = db.orders.find(o => o.no === data.order.no); if (via) o.via = via; save(); return o; }
@@ -139,13 +185,12 @@ export async function createOrder({ source, via = '', delivery = 'bosta', name, 
     console.warn('Shopify order creation not allowed yet, using our own numbers:', m);   // until the Shopify app gets write_orders
   }
   const no = await nextNo(source);
-  const subtotal = lines.reduce((s,l) => s + item(l.sku).price * l.qty, 0);
-  const fee = delivery === 'pickup' ? 0 : shippingFee(subtotal, gov);
+  const { subtotal, fee, title } = priceOf(lines.map(l => ({ ...l, price: item(l.sku).price })), gov, delivery);
   if (delivery === 'pickup') { gov = gov || '—'; address = address || 'استلام من عندنا'; }
   const o = {
     no, source, ...(via && { via }), delivery, name, phone, gov, address, payment, notes: notes||'',
     lines: lines.map(l => ({ ...l, price: item(l.sku).price })),
-    subtotal, fee, total: subtotal + fee, status: payment !== 'xpay' && isVrobo(phone) ? 'vrobo' : 'new', paid: payment === 'xpay',
+    subtotal, fee, total: subtotal + fee, ...(title && { discountTitle: title }), status: payment !== 'xpay' && isVrobo(phone) ? 'vrobo' : 'new', paid: payment === 'xpay',
     tracking:'', returnReason:'', assignee:'',
     events:[{ to:'new', at:new Date().toISOString() }], createdAt:new Date().toISOString(),
   };
@@ -239,7 +284,7 @@ export function reserved() {
 // ---- editing: the order moves to 'editing' (keeping a copy of what it was), gets changed, then goes back to 'confirmed'.
 // Until then Shopify and the reserved stock stay as they were; confirming sends the change to both.
 export const EDITABLE = ['new', 'confirmed', 'postponed', 'packing', 'ready_pickup'];
-const EDIT_KEYS = ['delivery', 'name', 'phone', 'gov', 'address', 'payment', 'paid', 'notes', 'lines', 'subtotal', 'fee', 'total'];
+const EDIT_KEYS = ['delivery', 'name', 'phone', 'gov', 'address', 'payment', 'paid', 'notes', 'lines', 'subtotal', 'fee', 'total', 'discountTitle'];
 export const canEdit = o => EDITABLE.includes(o.status) && !o.tracking;
 export function startEdit(no) {
   const o = db.orders.find(x => x.no === no);
@@ -249,19 +294,30 @@ export function startEdit(no) {
   o.events.push({ from: o.status, to: 'editing', at: new Date().toISOString() });
   o.status = 'editing'; save();
 }
+function costAfter(was, lines, gov, delivery) {
+  const sum = ls => ls.reduce((t, l) => t + l.price * l.qty, 0), old = Object.fromEntries(was.lines.map(l => [l.sku, l.price]));
+  lines = lines.map(l => ({ ...l, price: old[l.sku] ?? item(l.sku).price }));                      // what was ordered keeps its price
+  const key = ls => ls.map(l => `${l.sku}:${l.qty}`).sort().join(), had = Math.max(0, sum(was.lines) - was.subtotal), q = priceOf(lines, gov, delivery);
+  // same products: the order keeps the discount it was sold with. Other products: today's rule, and adding more never costs her the discount she had
+  const keep = key(lines) === key(was.lines) || !db.shop_rules || (sum(lines) >= sum(was.lines) && had > q.discount), off = keep ? had : q.discount;
+  const subtotal = Math.max(0, Math.round((sum(lines) - off) * 100) / 100), discountTitle = keep ? was.discountTitle || '' : q.title;
+  const before = priceOf(was.lines, was.gov, was.delivery).fee, after = q.fee, fee = before === after ? was.fee : after;
+  return { lines, subtotal, fee, discountTitle };
+}
 export function editOrder(no, { delivery, name, phone, gov, address, payment, lines, notes }) {
   const o = db.orders.find(x => x.no === no), was = o.editFrom;
   if (o.status !== 'editing' || !was) throw new Error('حوّل الأوردر لـ "بيتعدل" الأول');
   if (!lines.length) throw new Error('الأوردر لازم يكون فيه منتج');
-  const sum = ls => ls.reduce((t, l) => t + l.price * l.qty, 0), old = Object.fromEntries(was.lines.map(l => [l.sku, l.price]));
-  lines = lines.map(l => ({ ...l, price: old[l.sku] ?? item(l.sku).price }));                      // what was ordered keeps its price
-  const subtotal = Math.max(0, sum(lines) - Math.max(0, sum(was.lines) - was.subtotal));            // and the order its discount
-  const feeFor = (d, s, g) => d === 'pickup' ? 0 : shippingFee(s, g), before = feeFor(was.delivery, was.subtotal, was.gov), after = feeFor(delivery, subtotal, gov);
-  const fee = before === after ? was.fee : after;
+  const c = costAfter(was, lines, gov, delivery), { subtotal, fee, discountTitle } = c; lines = c.lines;
   Object.assign(o, { delivery, name, phone, payment, notes: notes || '',
     gov: delivery === 'pickup' ? '—' : gov, address: delivery === 'pickup' ? 'استلام من عندنا' : address,
-    lines, subtotal, fee, total: subtotal + fee, paid: payment === 'xpay' ? true : was.payment === payment && !!was.paid });
+    lines, subtotal, fee, total: subtotal + fee, discountTitle, paid: payment === 'xpay' ? true : was.payment === payment && !!was.paid });
   save();
+}
+// what an edited order would cost, for the form
+export function editPrice(no, lines, gov, delivery) {
+  const o = db.orders.find(x => x.no === no), was = o.editFrom || o, c = costAfter(was, lines, gov, delivery);
+  return { ...priceOf(c.lines, gov, delivery), title: c.discountTitle, discount: Math.round((c.lines.reduce((t, l) => t + l.price * l.qty, 0) - c.subtotal) * 100) / 100, subtotal: c.subtotal, fee: c.fee, freeBy: '' };
 }
 export async function finishEdit(no) {
   const o = db.orders.find(x => x.no === no);
@@ -423,7 +479,7 @@ export function advanceTicket(id, to, note = '') {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ARR = { items:'sku', orders:'no', moves:'id', batches:'id', rates:'gov', checklist:'id', templates:'id', tickets:'id', fin_expenses:'id', fin_settlements:'id' };
 const MAP = ['custNotes', 'followed', 'vrobo', 'shop_ship'];   // shop_ship: written by the server only, what Shopify knows about each shipment
-const ONE = ['settings', 'seq', 'components', 'fin_costs'];
+const ONE = ['settings', 'seq', 'components', 'fin_costs', 'shop_rules'];   // shop_rules: written by the server only
 const SKU_ORDER = seed().items.map(i => i.sku);
 const rank = i => { const n = SKU_ORDER.indexOf(i.sku); return n >= 0 ? n : i.kind === 'product' ? 2.5 : 99; };   // new products sit after the first three
 const SORT = {

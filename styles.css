@@ -573,3 +573,5 @@ button.small,.btn.small{min-height:34px;font-size:12.5px}
   table.full td.c-date .sub-t{display:inline;margin-inline-start:6px}
   table.full td.c-src{grid-area:src;justify-self:end}
 }
+
+.s-off{color:var(--ok)}

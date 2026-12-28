@@ -1,5 +1,5 @@
-import * as S from './store.js?v=44';
-import * as XL from './excel.js?v=44';
+import * as S from './store.js?v=45';
+import * as XL from './excel.js?v=45';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -46,6 +46,7 @@ const I = {
   inventory:'<path d="M4 8l8-4 8 4-8 4-8-4Z"/><path d="M4 8v8l8 4 8-4V8M12 12v8"/>',
   team:'<circle cx="12" cy="8" r="3.4"/><path d="M5 20c1-3.6 3.8-5.4 7-5.4s6 1.8 7 5.4"/>',
   audit:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>',
+  discounts:'<path d="M20 12.5 12.5 20a1.5 1.5 0 0 1-2.1 0L4 13.6V4h9.6l6.4 6.4a1.5 1.5 0 0 1 0 2.1z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
   checklist:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   customers:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M16 5.5a3 3 0 0 1 0 5.6M17.5 14.8c1.5.6 2.6 2 3 4.2"/>',
   support:'<path d="M4 5h16v11H9l-5 4V5Z"/>',
@@ -61,13 +62,13 @@ const empty = (title, sub = '', ic = 'box') => `<div class="empty">${icon(ic)}<b
 
 // ---------- nav ----------
 const NAV = [
-  ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['shipping','الشحن'],['inventory','المخزون']]],
+  ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['shipping','الشحن'],['discounts','الخصومات'],['inventory','المخزون']]],
   ['العملاء', [['customers','العملاء'],['support','خدمة العملاء']]],
   ['المالية', [['finance','المالية'],['reports','التقارير']]],
   ['الإطلاق', [['checklist','تشيك ليست الإطلاق']]],
   ['الإدارة', [['team','الفريق'],['audit','السجل']]],
 ];
-const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', inventory:'المخزون', checklist:'تشيك ليست الإطلاق', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل', finance:'المالية', reports:'التقارير' };
+const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', discounts:'الخصومات', inventory:'المخزون', checklist:'تشيك ليست الإطلاق', customers:'العملاء', support:'خدمة العملاء', team:'الفريق', audit:'السجل', finance:'المالية', reports:'التقارير' };
 
 const PRIMARY = ['today','orders','shipping','inventory'];
 document.addEventListener('click', () => $('#nav')?.classList.remove('open'));
@@ -250,11 +251,25 @@ const views = {
       <h2>شحنات شغالة <span class="n">${inFlight.length}</span></h2>${ordersTable(inFlight, { emptyT:'مفيش شحنات في الطريق' })}
       <h2>المرتجع <span class="n">${retShown.length}</span>${returned.length?`<span class="grow"></span><span class="note">${Object.entries(reasons).map(([r,n])=>`${r} ${n}`).join(' · ')}</span>`:''}</h2>
       ${ordersTable(retShown, { emptyT:'مفيش مرتجعات' })}
-      <h2>الشحن حسب المنطقة<span class="grow"></span><span class="note">مجاني من ${egp(d.settings.freeOver)} · أسعار Bosta حجم صغير شاملة الضريبة</span></h2>
+      ${S.rules() ? shopZones() : `<h2>الشحن حسب المنطقة<span class="grow"></span><span class="note">مجاني من ${egp(d.settings.freeOver)} · أسعار Bosta حجم صغير شاملة الضريبة</span></h2>
       <div class="zones">${ZONES.map(z => { const fee = (d.settings.zoneFees || {})[z.key] ?? z.def;
         return `<div class="card zone"><div class="z-h"><b>${z.name}</b><span class="z-cost">Bosta ${egp(z.cost)}</span></div>
           <div class="z-g">${z.govs.join('، ')}</div>
-          <label class="z-f"><span>على العميلة</span><input class="zfee num" data-z="${z.key}" type="number" min="0" value="${fee}" ${isAdminUser() ? '' : 'disabled'}><span>ج</span></label></div>`; }).join('')}</div>`;
+          <label class="z-f"><span>على العميلة</span><input class="zfee num" data-z="${z.key}" type="number" min="0" value="${fee}" ${isAdminUser() ? '' : 'disabled'}><span>ج</span></label></div>`; }).join('')}</div>`}`;
+  },
+
+  discounts() {
+    const rs = S.rules(), list = rs?.discounts || [], on = list.filter(d => dState(d) === 'on'), rest = list.filter(d => dState(d) !== 'on'), can = isAdminUser();
+    const row = d => { const st = dState(d);
+      return `<tr><td><b>${esc(d.title)}</b>${d.kind === 'other' ? `<span class="sub-t">${esc(d.why)} · على الموقع بس، مش بيتحسب هنا</span>` : ''}</td><td>${d.kind === 'other' ? '—' : dValue(d)}</td><td>${d.kind === 'other' ? '—' : dNeed(d)}</td>
+        <td>${d.pids ? d.pids.map(p => esc(S.data().items.find(i => i.shopifyId === p)?.name || 'منتج')).join('، ') : 'كل المنتجات'}</td>
+        <td><span class="pill ${st === 'on' ? 'ok' : ''}"><i class="dot"></i>${{ on: 'شغال', soon: `هيبدأ ${date(d.startsAt)}`, off: 'واقف' }[st]}</span></td>
+        <td class="end">${can ? `${d.kind === 'other' ? '' : `<button class="small d-edit" data-id="${esc(d.id)}">تعديل</button> `}<button class="small ghost d-sw" data-id="${esc(d.id)}" data-to="${st === 'off' ? 'on' : 'off'}">${st === 'off' ? 'شغّل' : 'وقّف'}</button>` : ''}</td></tr>`; };
+    const table = l => `<div class="card table"><table><thead><tr><th>الخصم</th><th>القيمة</th><th>الشرط</th><th>على إيه</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>${l.map(row).join('')}</tbody></table></div>`;
+    return `<div class="head"><div><h1 class="ar">الخصومات</h1><p class="note">نفس خصومات Shopify اللي بتتطبق لوحدها. أي تعديل هنا بيسمّع هناك، والعكس. الأوردر بياخد أحسن خصم ليه.</p></div><span class="grow"></span>${can && rs ? `<button class="primary" id="d-new">${icon('plus')}خصم جديد</button>` : ''}</div>
+      ${!rs ? `<div class="card">${empty('لسه مش مربوط بـ Shopify', 'الخصومات هتظهر هنا أول ما الربط يشتغل.', 'discounts')}</div>` : `
+      <h2>شغالة دلوقتي <span class="n">${on.length}</span></h2>${on.length ? table(on) : `<div class="card">${empty('مفيش خصومات شغالة', '', 'discounts')}</div>`}
+      ${rest.length ? `<h2>واقفة <span class="n">${rest.length}</span></h2>${table(rest)}` : ''}`}`;
   },
 
   inventory() {
@@ -579,6 +594,7 @@ function openDrawer(no) {
         ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}</div></div>
       <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span>${egp(l.price*l.qty)}</div>`).join('')}
+        ${offOf(o) ? `<div class="ln" style="color:var(--ok)"><span>${esc(o.discountTitle || 'خصم')}</span>−${egp(offOf(o))}</div>` : ''}
         <div class="ln" style="color:var(--text-2)"><span>الشحن</span>${pickup?'—':o.fee?egp(o.fee):'مجاني'}</div>
         ${o.deposit ? `<div class="ln" style="color:var(--text-2)"><span>ديبوزت اتدفع</span><span>− ${egp(o.deposit)}</span></div>` : ''}
         <div class="tot"><span>${o.deposit ? `الإجمالي ${egp(o.total)} · الباقي` : 'الإجمالي'}</span>${egp(o.deposit ? (o.paid ? 0 : S.codOf(o)) : o.total)}</div></div></div>
@@ -655,6 +671,36 @@ function hideDrawer() { curNo = null; drawer.classList.remove('on'); scrim.class
 const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
 const closeModal = () => { modal.close(); render(); };
 
+// ---------- shipping prices and discounts (kept in Shopify) ----------
+const dState = d => d.startsAt && Date.parse(d.startsAt) > Date.now() ? 'soon' : d.endsAt && Date.parse(d.endsAt) <= Date.now() ? 'off' : 'on';
+const dValue = d => d.kind === 'ship' ? 'شحن مجاني' : d.type === 'percent' ? `${d.value}%` : `${egp(d.value)}${d.each ? ' على كل قطعة' : ''}`;
+const dNeed = d => d.minQty ? (d.minQty === 2 ? 'من قطعتين' : d.minQty === 1 ? 'من أول قطعة' : `من ${d.minQty} قطع`) : d.minSub ? `من ${egp(d.minSub)}` : 'من غير شرط';
+function shopZones() {
+  const can = isAdminUser(), when = r => [r.min ? `من ${egp(r.min)}` : '', r.max != null ? `لحد ${egp(r.max)}` : ''].filter(Boolean).join(' ');
+  return `<h2>سعر الشحن على العميلة<span class="grow"></span><span class="note">متربط بـ Shopify في الاتجاهين</span></h2>
+    <div class="zones">${S.rules().zones.map(z => { const mine = ZONES.filter(b => z.rest || b.govs.some(g => z.govs.includes(g))), c = mine.map(b => b.cost), lo = Math.min(...c), hi = Math.max(...c);
+      return `<div class="card zone"><div class="z-h"><b>${z.rest || z.govs.length >= S.govs.length ? 'كل المحافظات' : esc(z.name)}</b>${c.length ? `<span class="z-cost">تكلفة Bosta ${lo === hi ? egp(lo) : `${lo}–${egp(hi)}`}</span>` : ''}</div>
+        <div class="z-g">${z.rest || z.govs.length >= S.govs.length ? 'سعر واحد لكل المحافظات' : z.govs.join('، ')}</div>
+        ${z.rates.map(r => `<label class="z-f"><span>${z.rates.length > 1 || when(r) ? esc([r.name, when(r)].filter(Boolean).join(' · ')) : 'على العميلة'}</span><input class="sfee num" data-z="${esc(z.id)}" data-r="${esc(r.id)}" type="number" min="0" step="any" value="${r.price}" ${can ? '' : 'disabled'}><span>ج</span></label>`).join('')}
+        ${z.other ? '<div class="note">فيه سعر بالوزن أو من شركة شحن على الموقع، مش بيتحسب هنا.</div>' : ''}</div>`; }).join('') || `<div class="card">${empty('مفيش سعر شحن لمصر على Shopify')}</div>`}</div>`;
+}
+function discountForm(d = null) {
+  openModal(`<form id="df"><div class="m-head"><h3>${d ? `تعديل ${esc(d.title)}` : 'خصم جديد'}</h3><p>بيتطبق لوحده على الموقع وعلى أوردرات السيستم.</p></div>
+    <div class="m-body"><label class="f">الاسم (العميلة بتشوفه)</label><input name="title" required maxlength="100" value="${esc(d?.title || '')}">
+      <div class="grid2">
+        <div><label class="f">نوع الخصم</label><select name="type">${[['percent', 'نسبة %'], ['amount', 'مبلغ ثابت (ج)'], ['ship', 'شحن مجاني']].filter(([k]) => !d || (d.kind === 'ship') === (k === 'ship')).map(([k, t]) => `<option value="${k}" ${k === (d?.kind === 'ship' ? 'ship' : d?.type) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div id="dv"><label class="f">القيمة</label><input name="value" type="number" min="0.01" step="any" class="num" value="${d?.value ?? ''}"></div>
+        <div><label class="f">الشرط</label><select name="need"><option value="qty" ${d && !d.minQty ? '' : 'selected'}>أقل عدد قطع</option><option value="sub" ${d?.minSub ? 'selected' : ''}>أقل مبلغ (ج)</option><option value="" ${d && !d.minQty && !d.minSub ? 'selected' : ''}>من غير شرط</option></select></div>
+        <div id="dm"><label class="f">من كام</label><input name="min" type="number" min="1" step="any" class="num" value="${d?.minQty || d?.minSub || ''}"></div>
+      </div></div>
+    <div class="m-foot"><button class="primary">${d ? 'حفظ' : 'شغّل الخصم'}</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
+  const f = $('#df'), sync = () => { const s = f.type.value === 'ship'; $('#dv').hidden = s; f.value.required = !s; f.value.max = f.type.value === 'percent' ? 100 : ''; $('#dm').hidden = !f.need.value; f.min.required = !!f.need.value; f.min.step = f.need.value === 'qty' ? 1 : 'any'; };
+  f.onchange = sync; sync(); $('#cx').onclick = () => modal.close();
+  f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector('.primary'), ship = f.type.value === 'ship', n = +f.min.value || 0; b.disabled = true;
+    try { await S.rulesCall({ action: 'discount', discount: { ...(d && { id: d.id }), title: f.title.value.trim(), kind: ship ? 'ship' : 'cut', type: ship ? undefined : f.type.value, value: ship ? undefined : +f.value.value, minQty: f.need.value === 'qty' ? n : 0, minSub: f.need.value === 'sub' ? n : 0 } });
+      closeModal(); toast('اتحفظ هنا وعلى Shopify'); } catch (err) { b.disabled = false; fail(err.message); } };
+}
+
 function orderForm(source, edit = null) {
   const opts = S.data().items.filter(i => i.kind !== 'packaging' && (!S.isOff(i) || edit?.lines.some(l => l.sku === i.sku))).map(i => `<option value="${i.sku}">${esc(i.name)} · ${i.price} ج</option>`).join('');
   const lrow = `<div class="lrow"><select name="sku">${opts}</select><input name="qty" type="number" min="1" value="1" class="num"><button type="button" class="ghost small rm" aria-label="شيل">${icon('x')}</button></div>`;
@@ -698,14 +744,14 @@ function orderForm(source, edit = null) {
   const sum = () => {
     const pickup = f.delivery.value === 'pickup';
     f.querySelectorAll('.ship-only').forEach(el => el.hidden = pickup); f.address.required = !pickup;
-    const st = read().reduce((s,l) => s + S.item(l.sku).price*l.qty, 0), fee = pickup ? 0 : S.shippingFee(st, f.gov.value);
-    const w = !pickup && st > 0 && st < S.data().settings.freeOver && !S.data().rates.find(r => r.gov === f.gov.value && r.fee != null);
+    const p = edit ? S.editPrice(edit.no, read(), f.gov.value, f.delivery.value) : S.priceOf(read().map(l => ({ ...l, price: S.item(l.sku).price })), f.gov.value, f.delivery.value), w = p.noRate && p.gross > 0;
     $('#warn').hidden = !w; $('#warn').textContent = w ? 'المحافظة دي مالهاش سعر شحن، الشحن هيتحسب صفر.' : '';
-    $('#sum').innerHTML = `${pickup ? 'من غير شحن' : st >= S.data().settings.freeOver ? 'شحن مجاني' : `شحن ${egp(fee)}`} · <b>${Number(st+fee).toLocaleString('en-US')} ج</b>`;
+    $('#sum').innerHTML = `${p.discount ? `<span class="s-off">${esc(p.title || 'خصم')} −${egp(p.discount)}</span> · ` : ''}${pickup ? 'من غير شحن' : p.freeBy || !p.fee ? 'شحن مجاني' : `شحن ${egp(p.fee)}`} · <b>${Number(p.subtotal + p.fee).toLocaleString('en-US')} ج</b>`;
     f.querySelectorAll('.rm').forEach(b => b.style.visibility = f.querySelectorAll('.lrow').length > 1 ? 'visible' : 'hidden');
   };
   f.addEventListener('input', sum); f.addEventListener('change', sum); sum();
   f.addEventListener('click', e => { const rm = e.target.closest('.rm'); if (rm) { rm.parentElement.remove(); sum(); } });
+  if (!edit) S.freshRules().then(ch => { if (ch && f.isConnected) { sum(); toast('الأسعار اتحدّثت من Shopify'); } });
   $('#addline').onclick = () => { $('#lines').insertAdjacentHTML('beforeend', lrow); sum(); };
   $('#cx').onclick = () => modal.close();
   f.onsubmit = e => { e.preventDefault(); const pickup = f.delivery.value === 'pickup';
@@ -929,6 +975,7 @@ let finMonth = new Date().toISOString().slice(0, 7);
 const BUNDLE_PARTS = { TRIO: { RC250: 1, WM250: 1, WV250: 1 } };
 const unitCost = sku => BUNDLE_PARTS[sku] ? Object.entries(BUNDLE_PARTS[sku]).reduce((s, [k, n]) => s + n * (+S.finCosts()[k] || 0), 0) : (+S.finCosts()[sku] || 0);
 const packFor = sku => (+S.finCosts().pack || 0) + (sku === 'TRIO' ? (+S.finCosts().triobox || 0) : 0);
+const offOf = o => Math.max(0, Math.round(((o.lines || []).reduce((t, l) => t + (+l.price || 0) * l.qty, 0) - (+o.subtotal || 0)) * 100) / 100);   // what the discount took off
 const zoneOf = gov => ZONES.find(z => z.govs.includes(gov));
 function finCalc(m) {
   const inM = iso => String(iso || '').slice(0, 7) === m, os = S.data().orders;
@@ -1180,6 +1227,14 @@ function bind() {
     if (bt.status === 'arrived') { const n = prompt('الكمية اللي اتعدّت فعلًا؟', bt.qty); if (n === null) return; S.advanceBatch(bt.id, +n); }
     else S.advanceBatch(bt.id);
     render(); });
+  view.querySelectorAll('.sfee').forEach(i => i.onchange = async () => { const was = i.defaultValue; if (i.value === '' || !(+i.value >= 0)) { i.value = was; return; }
+    i.disabled = true;
+    try { await S.rulesCall({ action: 'price', zone: i.dataset.z, rate: i.dataset.r, price: +i.value }); toast(`الشحن بقى ${i.value} ج هنا وعلى Shopify`); render(); } catch (err) { i.value = was; i.disabled = false; fail(err.message); } });
+  $('#d-new') && ($('#d-new').onclick = () => discountForm());
+  view.querySelectorAll('.d-edit').forEach(b => b.onclick = () => discountForm(S.rules().discounts.find(d => d.id === b.dataset.id)));
+  view.querySelectorAll('.d-sw').forEach(b => b.onclick = async () => { const d = S.rules().discounts.find(x => x.id === b.dataset.id), off = b.dataset.to === 'off';
+    if (!await ask(off ? `نوقّف "${d.title}"؟ هيقف على الموقع وفي السيستم.` : `نشغّل "${d.title}"؟ هيشتغل على الموقع وفي السيستم.`, { ok: off ? 'وقّف' : 'شغّل' })) return;
+    b.disabled = true; try { await S.rulesCall({ action: b.dataset.to, id: d.id }); toast(off ? 'الخصم وقف' : 'الخصم اشتغل'); render(); } catch (err) { b.disabled = false; fail(err.message); } });
   view.querySelectorAll('.zfee').forEach(i => i.onchange = () => { const z = ZONES.find(x => x.key === i.dataset.z);
     const st = S.data().settings; st.zoneFees = { ...(st.zoneFees || {}), [z.key]: +i.value }; z.govs.forEach(g => S.setRate(g, i.value)); toast(`${z.name}: ${i.value} ج`); });
   view.querySelectorAll('.check input').forEach(c => c.onchange = () => { S.toggleCheck(+c.dataset.id); render(); });
@@ -1270,9 +1325,9 @@ const isAdminUser = () => !S.cloud || S.auth().member?.role === 'admin';
 const isManager = () => isAdminUser() || S.auth().member?.role === 'manager';   // sees and works on everything, no team/settings management
 // which pages each role sees (admin sees everything)
 const ACCESS = {
-  confirm: ['today', 'orders', 'customers', 'support'],
+  confirm: ['today', 'orders', 'discounts', 'customers', 'support'],
   fulfil:  ['today', 'orders', 'shipping', 'inventory'],
-  support: ['today', 'orders', 'customers', 'support'],
+  support: ['today', 'orders', 'discounts', 'customers', 'support'],
   finance: ['today', 'orders', 'shipping', 'customers', 'finance', 'reports'],
 };
 const canSee = v => isManager() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);
@@ -1336,5 +1391,8 @@ function boot() {
   if (isAdminUser()) ZONES.forEach(z => z.govs.forEach(g => { const r = S.data().rates?.find(x => x.gov === g); if (r && r.fee == null) S.setRate(g, (S.data().settings.zoneFees || {})[z.key] ?? z.def); }));
   window.addEventListener('hashchange', render);
   render();
+  // prices and discounts changed in Shopify show up here: on opening, on coming back to this tab, and every 3 minutes
+  const look = age => { if (document.visibilityState === 'visible') S.freshRules(age).then(ch => { if (ch && !modal.open && !drawer.classList.contains('on') && !document.activeElement?.matches('input,textarea,select')) render(); }); };
+  look(); window.addEventListener('focus', () => look()); document.addEventListener('visibilitychange', () => look()); setInterval(() => look(170000), 180000);
 }
 boot();
