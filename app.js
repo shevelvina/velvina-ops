@@ -1,5 +1,5 @@
-import * as S from './store.js?v=47';
-import * as XL from './excel.js?v=47';
+import * as S from './store.js?v=48';
+import * as XL from './excel.js?v=48';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -1022,10 +1022,55 @@ function settlementForm() {
     if (!nos.length) return; S.addSettlement({ date:f.date.value, amount:f.amount.value, orders:nos, note:f.note.value.trim() }); closeModal(); toast(`اتسجل تحويل ${nos.length} أوردر`); };
 }
 
+// ---------- Ctrl + click (or the middle button): open it in a new tab ----------
+// A link is a page plus what to show in it: #orders?no=#1020. It only ever opens things; it never saves or changes anything.
+const hashView = () => location.hash.slice(1).split('?')[0];
+const FORMS = ['new-wa', 'new-web', 'new-prod', 'new-batch', 'new-ticket', 'add-exp', 'add-set', 'invite', 'o-import', 'o-codes', 'd-new'];
+const linkTo = (v, p = {}) => { const s = new URLSearchParams(Object.entries(p).filter(([, x]) => x)).toString(); return `${v}${s ? `?${s}` : ''}`; };
+const orderLink = no => linkTo(canSee('orders') ? 'orders' : lastView, { no });
+function linkOf(target) {
+  const el = target.closest?.('button,a,input,select,textarea,label,.sel,[data-go],tr,.click-o,.cmdk-it'); if (!el) return '';
+  const d = el.dataset;
+  if (el.matches('.cmdk-it')) return citems[+d.i]?.[6] || '';
+  if (el.matches('#nav a[data-view]:not(.soon)')) return d.view;
+  if (d.go) { const [v, f] = d.go.split(':'); return linkTo(v, { f }); }
+  if (el.matches('tr.cust')) return linkTo('customers', { cust: d.key });
+  if (el.matches('tr.au')) return linkTo('audit', { au: d.id, who: auditF.actor, col: auditF.collection });
+  if (el.matches('tr.click,.click-o')) return d.no ? orderLink(d.no) : '';
+  if (el.matches('.tabs button[data-f]')) return linkTo('orders', { f: d.f });
+  if (d.ct) return linkTo('customers', { ct: d.ct });
+  if (d.st) return linkTo('support', { st: d.st });
+  if (el.matches('.adj')) return linkTo('inventory', { sku: d.sku });
+  if (el.matches('.d-edit')) return linkTo('discounts', { disc: d.id });
+  if (el.matches('.new-wa')) return linkTo(lastView, { form: 'new-wa' });
+  return FORMS.includes(el.id) ? linkTo(lastView, { form: el.id, st: lastView === 'support' ? supTab : '' }) : '';
+}
+const openTab = link => window.open(`${location.pathname}#${link}`, '_blank', 'noopener');
+const newTab = e => { const link = linkOf(e.target); if (!link) return; e.preventDefault(); e.stopPropagation(); if (e.type !== 'mousedown') openTab(link); };
+document.addEventListener('click', e => { if (e.ctrlKey || e.metaKey) newTab(e); }, true);
+document.addEventListener('auxclick', e => { if (e.button === 1) newTab(e); }, true);
+document.addEventListener('mousedown', e => { if (e.button === 1) newTab(e); }, true);   // no scrolling cursor on the middle button
+// a page opened from such a link: show the page, then open what it asks for, once
+function route() {
+  const [v, qs] = location.hash.slice(1).split('?'), p = Object.fromEntries(new URLSearchParams(qs || ''));
+  if (qs) history.replaceState(null, '', `#${v}`);
+  if (p.f) { ordersFilter = p.f; codes = null; picked.clear(); }
+  if (p.ct) custTag = p.ct;
+  if (p.st) supTab = p.st;
+  if (p.au) { auditF.actor = p.who || ''; auditF.collection = p.col || ''; auditCache = null; }
+  render();
+  if (p.no) return S.data().orders.some(o => o.no === p.no) ? openDrawer(p.no) : fail(`${p.no} مش موجود`);
+  if (p.cust) return openCustomer(p.cust);
+  const id = x => CSS.escape(x), sel = p.sku ? `.adj[data-sku="${id(p.sku)}"]` : p.disc ? `.d-edit[data-id="${id(p.disc)}"]` : p.au ? `tr.au[data-id="${id(p.au)}"]` : FORMS.includes(p.form) ? `#${p.form}` : '';
+  // press the same button the person would: what their role can't see stays closed. Some lists arrive a moment later
+  const tap = n => { const b = document.querySelector(sel); if (b) b.click(); else if (n) setTimeout(tap, 200, n - 1); };
+  if (sel) tap(p.au ? 40 : 5);
+}
+
 // ---------- router ----------
 let lastView = null, kf = -1;
 function render() {
-  let v = views[location.hash.slice(1)] ? location.hash.slice(1) : 'today';
+  let v = views[hashView()] ? hashView() : 'today';
   if (!canSee(v)) v = 'today';
   const changed = v !== lastView; lastView = v;
   renderNav(v);
@@ -1120,8 +1165,9 @@ async function bulkBosta(list, mode) {
 // ---------- command palette ----------
 const cmdk = $('#cmdk'), cq = $('#cmdk-q'), cl = $('#cmdk-list');
 let citems = [], cidx = 0;
+const CMD_LINK = { 'أوردر واتساب جديد': () => linkTo(lastView, { form: 'new-wa' }), 'دفعة تصنيع جديدة': () => linkTo('inventory', { form: 'new-batch' }), 'طلب مرتجع / استبدال / شكوى': () => linkTo('support', { form: 'new-ticket', st: 'tickets' }) };
 function commands() {
-  const go = (v, f) => () => { if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (location.hash.slice(1) === v) render(); };
+  const go = (v, f) => Object.assign(() => { if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (hashView() === v) render(); }, { link: linkTo(v, { f }) });
   return [
     ['إجراءات', 'plus', 'أوردر واتساب جديد', () => orderForm('whatsapp'), ['N']],
     ['إجراءات', 'plus', 'أوردر موقع (تجريبي)', () => orderForm('shopify')],
@@ -1137,15 +1183,15 @@ function commands() {
     ['انتقال', 'support', 'خدمة العملاء', go('support'), ['G','H']],
     ['إجراءات', 'support', 'طلب مرتجع / استبدال / شكوى', () => ticketForm()],
     ['مساعدة', 'support', 'اختصارات الكيبورد', showKeys, ['?']],
-  ].filter(c => c[0] === 'مساعدة' || !(c[1] in views) || canSee(c[1]));
+  ].filter(c => c[0] === 'مساعدة' || !(c[1] in views) || canSee(c[1])).map(c => { c[6] = c[3].link || CMD_LINK[c[2]]?.() || ''; return c; });
 }
 function cmdRender() {
   const t = cq.value.trim().toLowerCase();
   const cmds = commands().filter(c => !t || c[2].toLowerCase().includes(t));
   const ords = t ? S.data().orders.filter(o => [o.no,o.name,o.phone].join(' ').toLowerCase().includes(t)).slice(0,6)
-    .map(o => ['طلبات', 'orders', `${o.no} · ${o.name}`, () => { location.hash = 'orders'; setTimeout(() => openDrawer(o.no), 30); }, null, pill(o.status)]) : [];
+    .map(o => ['طلبات', 'orders', `${o.no} · ${o.name}`, () => { location.hash = 'orders'; setTimeout(() => openDrawer(o.no), 30); }, null, pill(o.status), orderLink(o.no)]) : [];
   const its = t ? S.data().items.filter(i => i.name.toLowerCase().includes(t)).slice(0,4)
-    .map(i => ['مخزون', 'inventory', `${i.name} · ${i.stock}`, () => { location.hash = 'inventory'; setTimeout(() => adjustForm(i.sku), 50); }]) : [];
+    .map(i => ['مخزون', 'inventory', `${i.name} · ${i.stock}`, () => { location.hash = 'inventory'; setTimeout(() => adjustForm(i.sku), 50); }, null, '', linkTo('inventory', { sku: i.sku })]) : [];
   citems = [...ords, ...its, ...cmds];
   cidx = Math.min(cidx, Math.max(0, citems.length - 1));
   let g = '';
@@ -1163,7 +1209,7 @@ cmdk.onclick = e => { if (e.target === cmdk) closeCmd(); };
 
 function showKeys() {
   const K = [['بحث وأوامر',['⌘','K']],['أوردر جديد',['N']],['بحث في الطلبات',['/']],['النهارده / الطلبات / الشحن / المخزون',['G','T · O · S · I']],
-    ['تنقّل بين الصفوف',['J','K']],['فتح الأوردر',['↵']],['اختيار الصف',['X']],['تاب الطلبات',['1','…','8']],['الخطوة الجاية (في الأوردر)',['⌘','↵']],['قفل',['Esc']]];
+    ['تنقّل بين الصفوف',['J','K']],['فتح الأوردر',['↵']],['اختيار الصف',['X']],['تاب الطلبات',['1','…','8']],['الخطوة الجاية (في الأوردر)',['⌘','↵']],['فتح في تاب جديدة',['Ctrl','ضغطة']],['قفل',['Esc']]];
   openModal(`<div class="m-head"><h3>اختصارات الكيبورد</h3></div>
     <div class="m-body"><div class="keys">${K.map(([t,ks]) => `<span>${t}</span><span>${ks.map(k=>`<kbd>${k}</kbd>`).join('')}</span>`).join('')}</div></div>
     <div class="m-foot"><button class="primary" id="cx">تمام</button></div>`);
@@ -1220,7 +1266,7 @@ function bind() {
   view.querySelectorAll('.pick-all').forEach(c => c.onchange = () => {
     c.closest('table').querySelectorAll('.pick').forEach(p => c.checked ? picked.add(p.dataset.no) : picked.delete(p.dataset.no)); render(); });
   $('#cmd-open').onclick = openCmd;
-  view.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { const [v, f] = el.dataset.go.split(':'); if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (location.hash.slice(1) === v) render(); });
+  view.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { const [v, f] = el.dataset.go.split(':'); if (f) { ordersFilter = f; codes = null; picked.clear(); } location.hash = v; if (hashView() === v) render(); });
   view.querySelectorAll('.adj').forEach(b => b.onclick = () => adjustForm(b.dataset.sku));
   view.querySelectorAll('.adv-batch').forEach(b => b.onclick = () => {
     const bt = S.data().batches.find(x => x.id === +b.dataset.id);
@@ -1389,8 +1435,8 @@ function boot() {
   }
   // fill missing governorate prices from the zone defaults (once)
   if (isAdminUser()) ZONES.forEach(z => z.govs.forEach(g => { const r = S.data().rates?.find(x => x.gov === g); if (r && r.fee == null) S.setRate(g, (S.data().settings.zoneFees || {})[z.key] ?? z.def); }));
-  window.addEventListener('hashchange', render);
-  render();
+  window.addEventListener('hashchange', route);
+  route();
   // prices and discounts changed in Shopify show up here: on opening, on coming back to this tab, and every 3 minutes
   const look = age => { if (document.visibilityState === 'visible') S.freshRules(age).then(ch => { if (ch && !modal.open && !drawer.classList.contains('on') && !document.activeElement?.matches('input,textarea,select')) render(); }); };
   look(); window.addEventListener('focus', () => look()); document.addEventListener('visibilitychange', () => look()); setInterval(() => look(170000), 180000);
