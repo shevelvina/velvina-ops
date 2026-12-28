@@ -1,6 +1,6 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=52';
+import * as S from './store.js?v=53';
 
 const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
 const products = () => S.sellable();

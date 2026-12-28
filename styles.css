@@ -763,3 +763,11 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .rv .main-t{display:block;font-weight:500}
 .rv .sub-t{font-size:11.5px;color:var(--text-3)}
 .rv .rv-h .thumb+div{min-width:0}
+/* WhatsApp confirmation */
+.wa-says{max-width:340px;overflow-wrap:anywhere}
+.wa-sw:has(input:disabled){cursor:default;color:var(--text-2)}
+.wa-d{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .wa-d .grow{flex:1} .wa-d .sub-t{display:block;margin-top:4px;overflow-wrap:anywhere}
+.wa-t{display:flex;flex-direction:column;gap:8px;max-height:min(46vh,420px);overflow-y:auto;padding:12px;margin-bottom:14px;background:var(--sunk);border-radius:var(--r)}
+.wa-m{max-width:82%;padding:8px 11px;border-radius:var(--r);background:var(--surface);align-self:flex-start}
+.wa-m.out{align-self:flex-end;background:var(--ok-soft)}
+.wa-m p{margin:0;white-space:pre-line;overflow-wrap:anywhere} .wa-m small{color:var(--text-2);font-size:12px}

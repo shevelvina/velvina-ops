@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=52';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=53';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -250,9 +250,6 @@ export function setStatusUndoable(no, to, extra = {}) {
     save();
   };
 }
-
-// WhatsApp automation switch (read by the wa-bridge function). "since" keeps old orders from being messaged.
-export function setWaAuto(on) { db.settings = { ...db.settings, wa: { ...(db.settings.wa || {}), auto: !!on, since: on ? new Date().toISOString() : db.settings.wa?.since } }; save(); }
 
 // ---- archive: finished orders put out of sight. The status stays (money, reports and stock still count them), and it is not Shopify's archive.
 // The mark holds the status it was made at, so an archived order that moves again (a late return) comes back into view by itself.
@@ -689,6 +686,28 @@ export async function reviewDelete(r) {   // admin only (the database refuses th
     if ((await reviewPhotos(r)).length) throw new Error('الصور ما اتمسحتش');
   }
   mustOne(await sb.from('reviews').delete().eq('id', r.id).select('id'));
+}
+
+// order confirmation on WhatsApp: the state lives in its own tables, changed only by the server function
+const DEMO_WA = cloud ? null : { on: true, orders: {}, chats: [{ phone: '1001234567', name: 'سارة', order_no: null, last_text: 'ممكن أغيّر العنوان؟', last_in_at: new Date(Date.now() - 9e5).toISOString() }] };
+export async function waBoard() {
+  if (!cloud) { const all = ['sent', 'no_reply', 'help', 'failed']; db.orders.filter(o => o.status === 'new').forEach((o, i) => { DEMO_WA.orders[o.no] ||= { state: all[i % 4], at: o.createdAt, reminded: i % 4 === 1, error: null }; }); return JSON.parse(JSON.stringify(DEMO_WA)); }
+  const { data, error } = await sb.rpc('wa_board'); if (error) throw error; return data;
+}
+export async function waThread(phone) {
+  if (!cloud) return { open: true, messages: [{ id: 1, dir: 'out', kind: 'confirm', status: 'read', at: new Date(Date.now() - 36e5).toISOString(), body: 'أهلًا سارة، وصلنا طلبك رقم #1042.\n\nالمنتجات: So Sexy Body Lotion × 1\nالإجمالي بالشحن: 368 جنيه\nالدفع: عند الاستلام\nالعنوان: 12 شارع النيل، القاهرة\n\nأكّدي الطلب عشان نبدأ تجهيزه.' }, { id: 2, dir: 'in', kind: 'text', status: '', at: new Date(Date.now() - 9e5).toISOString(), body: 'ممكن أغيّر العنوان؟' }] };
+  const { data, error } = await sb.rpc('wa_thread', { p_phone: phone }); if (error) throw error; return data;
+}
+export async function waHandled(phone) {
+  if (!cloud) return void (DEMO_WA.chats = DEMO_WA.chats.filter(c => c.phone !== phone));
+  const { error } = await sb.rpc('wa_handled', { p_phone: phone }); if (error) throw error;
+}
+export async function waCall(body) {   // status, switch, send, reply
+  if (!cloud) { if (body.action === 'switch') DEMO_WA.on = body.on; return { ready: true, on: DEMO_WA.on }; }
+  const { data, error } = await sb.functions.invoke('wa-confirm', { body });
+  let m = data?.error || '';
+  if (error) { m = 'ما وصلناش للخدمة، جرّب تاني'; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
+  if (m) throw new Error(m); return data;
 }
 
 // Bosta (server function holds the API key)

@@ -1,10 +1,11 @@
-import * as S from './store.js?v=52';
-import * as XL from './excel.js?v=52';
-import './menu.js?v=52';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=52';
-import { thumb, loadPhotos } from './photos.js?v=52';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=52';
-import * as RV from './reviews.js?v=52';
+import * as S from './store.js?v=53';
+import * as XL from './excel.js?v=53';
+import './menu.js?v=53';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=53';
+import { thumb, loadPhotos } from './photos.js?v=53';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=53';
+import * as RV from './reviews.js?v=53';
+import * as WA from './whatsapp.js?v=53';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -90,7 +91,7 @@ const PRIMARY = ['today','orders','shipping','inventory'];
 document.addEventListener('click', () => $('#nav')?.classList.remove('open'));
 function renderNav(v) {
   const newCount = S.data().orders.filter(o => o.status === 'new').length;
-  const waitN = canSee('support') ? waiting().length : 0, counts = { orders: newCount, support: waitN, reviews: canSee('reviews') ? RV.waiting() : 0 };
+  const waitN = canSee('support') && talks() ? WA.chats().length : 0, counts = { orders: newCount, support: waitN, reviews: canSee('reviews') ? RV.waiting() : 0 };
   $('#nav').innerHTML = NAV.map(([g, items]) => [g, items.filter(([k]) => canSee(k))]).filter(([, items]) => items.length).map(([g, items]) => `<div class="nav-group">${g}</div>` + items.map(([k, t, soon]) =>
     `<a data-view="${k}" data-label="${t}" class="${k===v?'on':''} ${soon?'soon':''} ${PRIMARY.includes(k)?'':'extra'}">${icon(k)}<span>${t}</span>${counts[k]?`<span class="count">${counts[k]}</span>`:''}</a>`).join('')).join('');
   const extraOn = [...$('#nav').querySelectorAll('a.extra')].some(a => a.classList.contains('on'));
@@ -101,16 +102,8 @@ function renderNav(v) {
 }
 
 // ---------- shared blocks ----------
-// customers who wrote on WhatsApp and nobody answered yet, longest wait first (today + support)
-const waiting = () => S.data().orders.filter(o => o.wa?.needsReply).sort((a, b) => new Date(a.wa.lastReplyAt) - new Date(b.wa.lastReplyAt));
-function repliesTable() {
-  const list = waiting(); if (!list.length) return '';
-  return `<h2>ردود على واتساب محتاجة رد <span class="n">${list.length}</span></h2>
-    <div class="card table replies"><table><thead><tr><th>العميلة</th><th>كتبت</th><th class="end"></th></tr></thead><tbody>${list.map(o => `<tr>
-      <td><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.no)}</span></div></div></td>
-      <td>${esc(o.wa.lastReply)}<span class="sub-t">${ago(o.wa.lastReplyAt)}</span></td>
-      <td class="end"><a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(o.phone)}">${icon('wa')}رد</a> <button class="small ghost wa-done" data-no="${esc(o.no)}">اتردّ عليها</button></td></tr>`).join('')}</tbody></table></div>`;
-}
+const waUi = () => ({ esc, ago, time, initial, mbody, modal, closeModal, fail, toast, ask, redraw: redrawReviews });   // for whatsapp.js
+const talks = () => isManager() || ['confirm', 'support'].includes(S.auth().member?.role);   // who answers customers
 const picked = new Set();
 let TEAM = [];
 const loadTeam = () => S.cloud && !TEAM.length && S.teamList().then(t => { TEAM = t.filter(m => m.active); }).catch(() => {});
@@ -176,7 +169,7 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
       <td class="c-who"><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
       <td class="c-prod" ${full ? `title="${lineTxt(o)}"` : ''}>${full ? `<div class="who">${o.lines[0] ? thumb(S.item(o.lines[0].sku)) : ''}<div>${prodTxt(o)}</div></div>` : `<span class="en">${lineTxt(o)}</span>`}</td>
       <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${payTxt(o, ' · لسه')}</span></td>
-      <td class="c-st"><span class="st-l">${pill(o.status)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" title="${esc(o.team.at(-1).text)}">${icon('support')}</span>` : ''}</span>${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}${latePill(o)}</td>
+      <td class="c-st"><span class="st-l">${pill(o.status)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" title="${esc(o.team.at(-1).text)}">${icon('support')}</span>` : ''}</span>${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}${latePill(o)}</td>
       <td class="end c-tot">${egp(o.total)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -244,7 +237,7 @@ const views = {
       <div class="head"><div><h1 class="ar">${greet}${meName() ? ` يا ${esc(meName().trim().split(/\s+/)[0])}` : ''}</h1><p>${new Date().toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long'})}</p></div><span class="grow"></span>${mineN ? `<button class="small" id="go-mine">معاك <span class="c">${mineN}</span></button>` : ''}${stuck.length ? `<button class="small stuck" id="go-late"><i class="dot"></i>${stuck.length === 1 ? 'أوردر واقف' : stuck.length === 2 ? 'أوردرين واقفين' : stuck.length < 11 ? `${stuck.length} أوردرات واقفة` : `${stuck.length} أوردر واقف`}</button>` : ''}</div>
       ${awayTxt()}${isManager() ? teamLeaves() : ''}
       ${role === 'finance' ? (() => { const un = o.filter(x => x.status === 'delivered' && x.delivery !== 'pickup' && x.payment === 'cod' && !x.settled && !S.isTest(x)); return `<h2>مستني تحويل من Bosta <span class="n">${un.length}</span>${un.length ? `<span class="grow"></span><b class="num">${egp(un.reduce((t, x) => t + S.codOf(x), 0))}</b>` : ''}</h2>${ordersTable(un, { emptyT:'كله اتحوّل' })}`; })() : ''}
-      ${sees(['confirm','support']) ? repliesTable() : ''}
+      ${sees(['confirm','support']) ? WA.replies(waUi()) : ''}
       ${sees(['confirm']) ? `<h2>أكّد قبل ما تجهّز <span class="n">${unconfirmed.length}</span>${callList().length ? `<span class="grow"></span><button class="primary small" id="calls">ابدأ المكالمات <span class="c">${callList().length}</span></button>` : ''}</h2>
       ${ordersTable(unconfirmed, { emptyT:'كله متأكد' })}` : ''}
       ${sees(['confirm','support']) ? ['vrobo','postponed'].map(s => { const l = o.filter(x => x.status === s).sort(oldest); return l.length ? `<h2>${s === 'vrobo' ? 'Vrobo، مستنيين ديبوزت' : 'مؤجل، محجوز لحد ما العميل يطلبه'} <span class="n">${l.length}</span></h2>${ordersTable(l)}` : ''; }).join('') : ''}
@@ -412,10 +405,9 @@ const views = {
         <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${t.id}">نسخ</button></div>
           <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
     }
-    const wa = S.data().settings.wa || {};
     return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1></div><span class="grow"></span>
-        ${S.cloud ? `<label class="wa-sw ${wa.auto ? 'on' : ''}" ${isAdminUser() ? '' : 'title="الأدمن بس"'}><input type="checkbox" id="wa-auto" ${wa.auto ? 'checked' : ''} ${isAdminUser() ? '' : 'disabled'}><span></span>رسايل واتساب أوتوماتيك</label>` : ''}</div>
-      ${repliesTable()}
+        ${WA.switchView({ esc, admin: isAdminUser() })}</div>
+      ${WA.replies(waUi())}
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,n]) => `<button data-st="${k}" class="${k===supTab?'on':''}">${t} <span class="c">${n}</span></button>`).join('')}</div>
       ${body}`;
   },
@@ -577,7 +569,7 @@ async function doReturn(no, reason) {
 const RETRY = 3 * 36e5;   // no answer: leave her three hours, then she is back in the list
 const tries = o => o.calls?.length || 0;
 const resting = o => tries(o) > 0 && Date.now() - new Date(o.calls.at(-1).at) < RETRY;
-const callList = () => S.data().orders.filter(o => o.status === 'new' && !S.isTest(o) && !resting(o) && (!o.assignee || !meName() || o.assignee === meName()))
+const callList = () => S.data().orders.filter(o => o.status === 'new' && !S.isTest(o) && !resting(o) && !WA.holds(o.no) && (!o.assignee || !meName() || o.assignee === meName()))
   .sort((a, b) => (tries(a) > 0) - (tries(b) > 0) || new Date(a.createdAt) - new Date(b.createdAt));
 const triesTxt = o => tries(o) ? `ما ردتش ${tries(o) === 1 ? 'مرة' : tries(o) === 2 ? 'مرتين' : `${tries(o)} ${tries(o) < 11 ? 'مرات' : 'مرة'}`}` : '';
 function callScreen(done = null, skipped = new Set()) {
@@ -742,6 +734,7 @@ function openDrawer(no) {
         <dl class="kv">${pickup ? '<dt>الاستلام</dt><dd>من عندنا</dd>' : `<dt>المحافظة</dt><dd>${esc(o.gov)}</dd><dt>العنوان</dt><dd>${esc(o.address)}</dd>`}
         ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl>
         ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}${isManager() ? `<button class="small ghost" id="d-test" style="margin-top:10px">${S.isTest(o) ? 'ده أوردر حقيقي' : 'علّمه أوردر تجربة'}</button>` : ''}</div></div>
+      ${WA.section(o, { esc, time, talks: talks() })}
       <div class="d-sec"><h4>المنتجات<span class="grow"></span>${S.canEdit(o) || o.status === 'editing'?'<button class="small ghost" id="d-edit">تعديل</button>':''}<button class="small ghost" id="d-pack">قايمة التجهيز</button></h4><div class="card d-card lines-l">
         ${o.lines.map(l => `<div class="ln"><span class="who">${thumb(S.item(l.sku))}<span class="en">${esc(S.item(l.sku).name)} <span style="color:var(--text-3)">×${l.qty}</span></span></span>${egp(l.price*l.qty)}</div>`).join('')}
         ${offOf(o) ? `<div class="ln" style="color:var(--ok)"><span>${esc(o.discountTitle || 'خصم')}</span><span>−${egp(offOf(o))}</span></div>` : ''}
@@ -782,6 +775,7 @@ function openDrawer(no) {
   $('#d-drop') && ($('#d-drop').onclick = async () => { if (!await ask(`ترجّع ${no} زي ما كان قبل التعديل؟`)) return; S.dropEdit(no); render(); openDrawer(no); toast('اترجع زي ما كان'); });
   $('#qr').onchange = e => { const t = S.template(e.target.value); if (!t) return;
     window.open(S.waLink(o.phone, S.fill(t.body, o)), '_blank', 'noopener'); e.target.value = ''; toast(`فتحنا واتساب برسالة "${t.title}"`); };
+  WA.bindOrder(dbody, o, { ...waUi(), again: () => { render(); if (drawer.classList.contains('on') && curNo === no) openDrawer(no); } });
   $('#dx').onclick = () => { persist(); hideDrawer(); };
   $('#d-test') && ($('#d-test').onclick = () => { persist(); markTest([no], !S.isTest(o)); });
   $('#d-log') && ($('#d-log').onclick = e => { dbody.querySelectorAll('.log [hidden]').forEach(x => x.hidden = false); e.currentTarget.remove(); });
@@ -948,7 +942,6 @@ function importForm() {
   const paint = () => {
     const bad = rows.filter(r => r.errors.length).length, dup = rows.filter(r => !r.errors.length && r.dup).length;
     box.innerHTML = rows.length ? `<p class="note">${rows.length} صف${bad ? ` · ${bad} فيهم غلط ومش هيتسجلوا` : ''}${dup ? ` · ${dup} ممكن يكونوا مكررين، علّم عليهم لو عايزهم` : ''}</p>
-      ${S.data().settings.wa?.auto ? '<p class="note" style="color:var(--bad)">الرسايل الأوتوماتيك شغالة: ممكن تتبعت رسالة تأكيد لكل عميلة في الشيت.</p>' : ''}
       <div class="x-list">${rows.map((r, i) => `<label class="x-row"><input type="checkbox" class="cb xr" value="${i}" ${r.errors.length ? 'disabled' : r.dup ? '' : 'checked'}><span><b>${esc(r.order.name || '—')}</b> <span class="en">${esc(r.order.phone)}</span>
         <span class="sub-t">صف ${r.row} · ${S.CHANNELS[r.order.via] || '—'} · ${r.order.payment !== 'xpay' && S.isVrobo(r.order.phone) ? '<b>Vrobo، هيستنى ديبوزت</b> · ' : ''}${r.order.lines.map(l => `${esc(S.item(l.sku).name)} ×${l.qty}`).join(' · ') || 'من غير منتجات'} · ${r.order.delivery === 'pickup' ? 'استلام من عندنا' : esc(r.order.gov || '—')} · ${r.order.payment === 'xpay' ? 'xpay · مدفوع' : 'عند الاستلام'}</span>
         ${r.errors.length || r.dup ? `<span class="x-err">${esc([...r.errors, r.dup].filter(Boolean).join(' · '))}</span>` : ''}</span></label>`).join('')}</div>` : '<p class="note">الشيت فاضي.</p>';
@@ -1450,16 +1443,15 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && picked.size) { picked.clear(); render(); }
 });
 
+setInterval(() => { if (!document.hidden && (!S.cloud || S.auth().member)) WA.load(redrawReviews, 25000); }, 30000);
 const redrawReviews = () => { if (modal.open || drawer.classList.contains('on') || document.activeElement?.matches('input,textarea,select')) return renderNav(lastView); render(); };
 function bind() {
+  WA.load(redrawReviews);
   if (canSee('reviews')) RV.load(redrawReviews, lastView === 'reviews' ? 15000 : 180000);
   document.querySelectorAll('tr.click').forEach((r, i) => r.onclick = e => {
     if (e.target.closest('.sel')) return;
     kf = i; paintKf(); openDrawer(r.dataset.no); });
-  $('#wa-auto') && ($('#wa-auto').onchange = async e => { const on = e.target.checked;
-    if (on && !await ask('رسالة التأكيد هتتبعت لوحدها لكل أوردر جديد من دلوقتي، ورسالة الشحن لما Bosta تستلم. نشغّلها؟', { ok: 'شغّل' })) { e.target.checked = false; return; }
-    S.setWaAuto(on); render(); toast(on ? 'الرسايل الأوتوماتيك اشتغلت' : 'الرسايل الأوتوماتيك وقفت'); });
-  view.querySelectorAll('.wa-done').forEach(b => b.onclick = () => { const o = S.data().orders.find(x => x.no === b.dataset.no); S.updateOrder(o.no, { wa: { ...o.wa, needsReply: false } }); render(); });
+  WA.bind(view, waUi());
   view.querySelectorAll('.pick').forEach(c => c.onchange = () => { c.checked ? picked.add(c.dataset.no) : picked.delete(c.dataset.no); render(); });
   view.querySelectorAll('.pick-all').forEach(c => c.onchange = () => {
     c.closest('table').querySelectorAll('.pick').forEach(p => c.checked ? picked.add(p.dataset.no) : picked.delete(p.dataset.no)); render(); });
