@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=56';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=57';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -590,14 +590,17 @@ if (cloud) { let t = 0; for (const e of ['pointerdown', 'keydown']) addEventList
 // ---- two-step sign-in: a 6-digit code from an authenticator app. The database refuses everything until it is entered.
 export var codeNeeded = false;
 const codeDue = async () => { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); return data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2'; };
-const factors = async () => { const { data, error } = await sb.auth.mfa.listFactors(); if (error) throw new Error('ما وصلناش للسيرفر، جرّب تاني'); return data.all; };
+const OFFLINE = 'مفيش اتصال. جرّب تاني، أو افتح الموقع من Safari أو Chrome.';
+// a phone that went to the codes app and came back may lose its first request or two, so those are sent again
+const steady = async go => { for (let i = 0; ; i++) { const x = await go(); if (x.error?.name !== 'AuthRetryableFetchError') return x; if (i === 3) throw new Error(OFFLINE); await new Promise(f => setTimeout(f, 500 * 2 ** i)); } };
+const factors = async () => { const { data, error } = await steady(() => sb.auth.mfa.listFactors()); if (error) throw new Error(error.message); return data.all; };
 const tryCode = async (factorId, code) => {
   code = String(code || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
   if (code.length !== 6) throw new Error('الكود 6 أرقام.');
-  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+  const { error } = await steady(() => sb.auth.mfa.challengeAndVerify({ factorId, code }));
   if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'الكود غلط أو انتهى. اكتب الكود اللي ظاهر دلوقتي.' : error.message);
 };
-export async function enterCode(code) { await tryCode((await factors()).find(f => f.status === 'verified').id, code); session = (await sb.auth.getSession()).data.session; codeNeeded = false; }
+export async function enterCode(code) { await tryCode((session.user.factors?.length ? session.user.factors : await factors()).find(f => f.status === 'verified').id, code); session = (await sb.auth.getSession()).data.session; codeNeeded = false; }
 export const twoStep = async () => (await factors()).some(f => f.status === 'verified');
 export async function twoStepStart() {
   for (const f of await factors()) if (f.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: f.id });   // left from a time it was not finished
@@ -668,7 +671,7 @@ if (cloud) {
   const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
   linkType = h.get('type') || q.get('type');
   linkError = h.get('error_description') || q.get('error_description');
-  const { createClient } = await (await import('./libs.js?v=56')).lib('supabase');
+  const { createClient } = await (await import('./libs.js?v=57')).lib('supabase');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
   session = (await sb.auth.getSession()).data.session;
   // a whole day without a touch on this device: ask for the password again

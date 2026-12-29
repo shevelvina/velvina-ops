@@ -1,11 +1,11 @@
-import * as S from './store.js?v=56';
-import * as XL from './excel.js?v=56';
-import './menu.js?v=56';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=56';
-import { thumb, loadPhotos } from './photos.js?v=56';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=56';
-import * as RV from './reviews.js?v=56';
-import * as WA from './whatsapp.js?v=56';
+import * as S from './store.js?v=57';
+import * as XL from './excel.js?v=57';
+import './menu.js?v=57';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=57';
+import { thumb, loadPhotos } from './photos.js?v=57';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=57';
+import * as RV from './reviews.js?v=57';
+import * as WA from './whatsapp.js?v=57';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -168,16 +168,16 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
     <thead><tr><th class="sel"><input type="checkbox" class="cb pick-all" ${all?'checked':''} aria-label="اختار الكل"></th><th>الأوردر</th>${full?'<th>التاريخ</th><th>المصدر</th>':''}<th>العميلة</th><th class="c-prod">المنتجات</th><th>التوصيل</th><th>الحالة</th><th class="end">الإجمالي</th></tr></thead>
     <tbody>${rows.map(o => `<tr class="click ${picked.has(o.no)?'picked':''} ${flashNo===o.no?'flash':''}" data-no="${esc(o.no)}">
       <td class="sel"><input type="checkbox" class="cb pick" data-no="${esc(o.no)}" ${picked.has(o.no)?'checked':''} aria-label="اختار"></td>
-      <td class="c-no"><span class="main-t en">${esc(o.no)}</span>${full?'':`<span class="sub-t">${ago(o.createdAt)}</span>`}${o.tracking?`<span class="sub-t">بوليصة <bdi class="en">${esc(o.tracking)}</bdi></span>`:''}${S.isTest(o)?'<span class="tagx test">تجربة</span>':''}</td>
+      <td class="c-no"><span class="main-t en">${esc(o.no)}</span><span class="sub-t ${full?'t-only':''}">${ago(o.createdAt)}</span>${o.tracking?`<span class="sub-t">بوليصة <bdi class="en">${esc(o.tracking)}</bdi></span>`:''}${S.isTest(o)?'<span class="tagx test">تجربة</span>':''}</td>
       ${full?`<td class="c-date" title="${fullDate(o.createdAt)}">${dayTxt(o.createdAt)}<span class="sub-t">${hm(o.createdAt)}</span></td><td class="c-src"><span class="tagx">${S.sourceName(o)}</span></td>`:''}
-      <td class="c-who"><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div></div></td>
+      <td class="c-who"><div class="who"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en c-tel">${esc(o.phone)}</span><span class="sub-t en t-only t-prod">${lineTxt(o)}</span></div></div></td>
       <td class="c-prod" ${full ? `title="${lineTxt(o)}"` : ''}>${full ? `<div class="who">${o.lines[0] ? thumb(S.item(o.lines[0].sku)) : ''}<div>${prodTxt(o)}</div></div>` : `<span class="en">${lineTxt(o)}</span>`}</td>
       <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${payTxt(o, ' · لسه')}</span></td>
       <td class="c-st"><span class="st-l">${pill(o.status)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" title="${esc(o.team.at(-1).text)}">${icon('support')}</span>` : ''}</span>${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}${latePill(o)}</td>
-      ${mRow(esc(o.name), egp(o.total), `<span class="m-cut en">${lineTxt(o)}</span>`, `${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)} · ${payTxt(o, ' · لسه')}`,
+      ${mRow(esc(o.name), egp(o.total), `<span class="m-cut en">${lineTxt(o)}</span>`, `${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)} · ${payTxt(o, ' · لسه')}${full && S.sourceName(o) !== 'سايت' ? ` · ${S.sourceName(o)}` : ''}`,
         `<span class="m-st">${pill(o.status)}${latePill(o)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" aria-label="فيه ملاحظة">${icon('support')}</span>` : ''}</span><span class="m-id"><bdi class="en">${esc(o.no)}</bdi> · ${ago(o.createdAt)}</span>`,
         `${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}`,
-        [S.isTest(o) ? '<span class="tagx test">تجربة</span>' : '', full && S.sourceName(o) !== 'سايت' ? S.sourceName(o) : '', o.tracking ? `بوليصة <bdi class="en">${esc(o.tracking)}</bdi>` : ''].filter(Boolean).join(' · '))}
+        [S.isTest(o) ? '<span class="tagx test">تجربة</span>' : '', o.tracking ? `بوليصة <bdi class="en">${esc(o.tracking)}</bdi>` : ''].filter(Boolean).join(' · '))}
       <td class="end c-tot">${egp(o.total)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -191,7 +191,7 @@ function stockTable(items) {
       ${prod?`<td class="num" style="text-align:right">${r||'—'}</td><td class="num" style="text-align:right;${av<0?'color:var(--bad)':''}">${av}</td>`:''}
       <td class="num" style="text-align:right">${i.min}</td>
       <td>${low ? '<span class="pill low"><i class="dot"></i>اطلب دلوقتي</span>' : '<span class="pill ok"><i class="dot"></i>كويس</span>'}</td>
-      ${mRow(`<span class="en">${esc(i.name)}</span>`, '', `<span class="${low?'stuck':''}">على الرف <b class="num">${i.stock}</b></span>${prod ? ` · متاح ${av}` : ''} · الحد ${i.min}`, `<span class="meter ${low?'low':''}"><span class="bar"><i style="width:${pct}%"></i></span></span>`)}
+      ${mRow(`<span class="en">${esc(i.name)}</span>`, '', `<span class="${low?'stuck':''}">على الرف <b class="num">${i.stock}</b></span>${prod ? ` · متاح ${av}` : ''} · الحد ${i.min}`, `<span class="meter ${low?'low':''}"><span class="bar"><i style="width:${pct}%"></i></span></span>`).replace('m-row">', `m-row m-pic">${thumb(i)}<div>`).replace('</td>', '</div></td>')}
       <td class="end"><button class="small ghost adj" data-sku="${esc(i.sku)}">تعديل</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
@@ -1702,7 +1702,7 @@ function boot() {
   look(); window.addEventListener('focus', () => look()); document.addEventListener('visibilitychange', () => look()); setInterval(() => look(170000), 180000);
 }
 // phone: the back gesture closes what is open on top (window, order, search) before it leaves the page
-const phone = matchMedia('(max-width:860px)'), isLayer = () => !!history.state?.layer;
+const phone = matchMedia('(max-width:700px),(max-width:860px) and (max-height:480px)'), isLayer = () => !!history.state?.layer;
 let backT = 0;
 const topLayer = () => document.querySelector('#ask[open]') || (modal.open && modal) || (cmdk.classList.contains('on') && cmdk) || (drawer.classList.contains('on') && drawer) || null;
 function syncBack() {

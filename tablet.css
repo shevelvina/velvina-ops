@@ -1,0 +1,53 @@
+/* iPad, upright and on its side. Loaded after styles.css. */
+body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+kbd,.cmdk-foot{display:none!important}
+
+/* 44px to tap, 16px in fields so iOS doesn't zoom */
+button,.btn,button.small,.btn.small{min-height:44px;font-size:14px}
+input,select,textarea,.m-body .dp-b{min-height:44px;font-size:16px}
+.filters select{min-height:44px;font-size:14.5px}
+input[type=checkbox],input[type=radio],.cb{min-height:0} .cb{width:22px;height:22px}
+.lnk{min-height:0;padding:8px 4px} .toast button,.tabs button{min-height:40px}
+.menu [role=option]{padding-block:12px;font-size:15px} .dp-box{width:340px} .dp-box button{min-height:44px;font-size:15px}
+.more-m button{min-height:48px;font-size:15px}
+body{font-size:14.5px} td .sub-t,.sub-t,.note,.pill,.tagx,label.f,.kpi .k,.kpi .s,th{font-size:13px} h2{font-size:14.5px}
+.d-foot button,.m-foot button{min-height:48px;font-size:15px}
+.drawer{width:min(520px,100vw);overscroll-behavior:contain} .d-head .x{width:44px;padding:0;justify-content:center}
+dialog{max-height:92dvh;overscroll-behavior:contain}
+.c-tot,.c-no,.c-del,.c-st{white-space:nowrap} .c-del .sub-t{white-space:nowrap}
+tr.click:active td{background:var(--sunk)}
+
+@media (max-width:1279px){
+  /* side bar: icon with its name under it, no hover needed */
+  .app{grid-template-columns:86px minmax(0,1fr)}
+  .side{height:100dvh;padding:12px 6px max(8px,env(safe-area-inset-bottom));align-items:stretch}
+  .brand{padding:4px 0 10px} .brand .logo-img{width:56px!important}
+  nav{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;gap:2px} nav::-webkit-scrollbar{display:none}
+  .nav-group{display:none} .nav-more{display:none}
+  nav a{flex:none;flex-direction:column;justify-content:center;gap:4px;min-height:50px;padding:5px 2px;font-size:11.5px;line-height:1.2;text-align:center}
+  nav a.more{display:none}
+  nav a span:not(.count){display:block} nav a svg{width:20px;height:20px} nav a::after{content:none}
+  nav a .count{top:3px;left:14px;font-size:10.5px;padding:2px 5px;box-shadow:0 0 0 2px var(--paper)}
+  .side-foot{display:grid;place-items:center} .side-foot .av{width:34px;height:34px} #demo-role{display:none}
+  .top{padding-inline:24px} main{padding:22px 24px 48px}
+  .full .c-src,.full th:nth-child(4),.c-who .av{display:none}
+  .full .c-prod .pl{max-width:210px}
+}
+@media (max-width:1000px){
+  .top{padding-inline:18px} main{padding:18px 18px 40px}
+  main .kpis{grid-template-columns:repeat(2,1fr)} .c-st .sub-t{white-space:normal}
+  th,td{padding-inline:10px}
+  /* orders: date sits under the number and products under the name */
+  .full .c-date,.full th:nth-child(3),.m-cards .c-prod,.m-cards .c-tel{display:none!important}
+  .t-only{display:block!important} .t-prod{white-space:normal;text-align:right;line-height:1.45}
+  .m-cards .c-who{width:40%}
+  .head{flex-wrap:wrap}
+  /* title, search and the Excel/print menu on one line */
+  .head:has(#o-more){flex-wrap:nowrap;align-items:center} .head:has(#o-more) .search{order:-1;flex:1;width:auto} .head:has(#o-more) > div:first-child{order:-2} .head:has(#o-more) .grow{display:none}
+  #o-more{display:inline-flex} .o-acts-w{position:relative} .o-acts{display:none}
+  .o-acts.open{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;position:absolute;top:calc(100% + 6px);inset-inline-end:0;min-width:240px;padding:6px;background:var(--surface);border:1px solid var(--line-2);border-radius:14px;box-shadow:0 12px 34px rgba(61,54,64,.2);z-index:5}
+  .o-acts.open button{border:0;background:transparent;justify-content:flex-start;width:100%;min-height:48px;font-size:15px}
+  .filters select{padding-inline:10px 28px;font-size:14px} .filters > button{padding-inline:12px}
+}
+@media (min-width:800px) and (max-width:1000px){ main .kpis{grid-template-columns:repeat(4,1fr);gap:8px} main .kpi{padding:14px} main .kpi .v{font-size:23px} }
+@media (max-width:799px){ .m-act .meter{min-width:0} .m-act .meter .bar{min-width:36px} .m-act td{padding-inline:8px} .m-act .adj{padding-inline:8px} }

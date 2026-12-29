@@ -363,7 +363,7 @@ main{max-width:1480px;margin-inline:auto}
 }
 
 /* laptop + tablet: icon rail sidebar */
-@media (min-width:861px) and (max-width:1279px){
+@media (min-width:861px) and (max-width:1279px),(min-width:701px) and (max-width:860px) and (min-height:481px){
   .app{grid-template-columns:60px 1fr}
   .side{padding:14px 8px;align-items:center}
   .brand{padding:0 0 14px;justify-content:center}
@@ -415,7 +415,7 @@ th{position:static}
 .brand .logo-img{height:26px;width:auto;display:block}
 .gate-form{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .gate-form button{justify-content:center;margin-top:4px}
-@media (min-width:861px) and (max-width:1279px){ .brand .logo-img{height:auto;width:44px} }
+@media (min-width:861px) and (max-width:1279px),(min-width:701px) and (max-width:860px) and (min-height:481px){ .brand .logo-img{height:auto;width:44px} }
 /* no explanatory subtitles — the team knows the job */
 .head p{display:none}
 .m-head p{display:none}
@@ -643,3 +643,5 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .acc-2s{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px} .acc-2s small{display:block;color:var(--text-3)} .acc-2s small.ok{color:var(--ok)} .acc-2s small.warn{color:var(--bad)}
 .s2 img{display:block;margin:8px auto 12px;background:#fff;border-radius:8px} .s2 p{margin:0 0 8px} .s2 bdi{user-select:all;word-break:break-all}
 .code6{text-align:center;letter-spacing:.4em;font-size:20px;direction:ltr}
+
+.t-only{display:none!important}

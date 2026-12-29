@@ -1,4 +1,4 @@
-/* Phone layout (≤860px). Loaded after styles.css; everything phone-only lives here. */
+/* Phone layout (≤700px, or a phone on its side). iPad is tablet.css. Loaded after styles.css; everything phone-only lives here. */
 :root{--safe:env(safe-area-inset-bottom,0px);--nav:60px;--pad:16px}
 body{font-size:15px;overflow-x:hidden;-webkit-tap-highlight-color:transparent}
 .app{grid-template-columns:minmax(0,1fr)}
@@ -19,7 +19,7 @@ textarea{min-height:88px}
 .crumbs{display:block;min-width:0} .crumbs span{display:none} .crumbs b{font-size:19px;font-weight:500;color:var(--ink);white-space:nowrap}
 .top-actions{gap:4px;align-items:center}
 .cmd-trigger{min-width:44px;width:44px;padding:0;justify-content:center;border-color:transparent;background:transparent;color:var(--ink)} .cmd-trigger span{display:none} .cmd-trigger svg{width:20px;height:20px}
-#new-wa{min-height:40px;padding-inline:12px}
+#new-wa{font-size:0;gap:0;width:44px;padding:0;justify-content:center;border-radius:12px} #new-wa svg{width:20px;height:20px}
 .me-top{display:grid;place-items:center;padding:0;border:0;background:none;width:44px;min-height:44px;box-shadow:none;margin-inline-end:-6px} .me-top .av{width:32px;height:32px}
 
 /* bottom bar */
@@ -52,12 +52,15 @@ h2{font-size:15px;margin:26px 0 10px;flex-wrap:wrap} h2 .n{font-size:13px} h2 .n
 main > .head + h2,main > .head + .kpis{margin-top:4px}
 .note,.pill,.tagx,label.f,.sub-t,td .sub-t{font-size:13px} label.f{margin-bottom:6px}
 .empty{padding:32px 20px}
+/* today and shipping: an empty section is one quiet line, not a big card */
+h2 + .card > .empty:only-child{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;color:var(--text-3)} h2 + .card > .empty:only-child b{font-weight:400;font-size:14px;margin:0} h2 + .card > .empty:only-child svg{width:16px;height:16px;margin:0}
 
 /* numbers */
 .kpis{grid-template-columns:1fr 1fr;gap:8px} .kpi{padding:13px 14px} .kpi .k{font-size:13px} .kpi .v{font-size:23px;margin-top:3px} .kpi .s{font-size:12.5px;line-height:1.5}
 
 /* tabs and filters */
 .tabs{width:auto;max-width:none;margin-inline:calc(-1*var(--pad));padding:0 var(--pad);background:transparent;border-radius:0;border-bottom:1px solid var(--line);gap:4px;overscroll-behavior-x:contain}
+.head + .tabs{position:sticky;top:56px;z-index:4;background:var(--paper)}
 .tabs button{flex:none;min-height:46px;padding:0 10px;font-size:14.5px;border-radius:0} .tabs button.on{font-weight:500} .tabs .c{font-size:12.5px}
 .tabs .ind{top:auto;bottom:0;height:2px;border-radius:2px;background:var(--fill);box-shadow:none}
 #flt-t,#o-more{display:inline-flex} #flt-t .c{font-size:12px}
@@ -148,10 +151,12 @@ body:has(dialog[open],.drawer.on,nav.open){overflow:hidden} body:has(.drawer.on)
 .bulk{bottom:calc(var(--nav) + var(--safe) + 12px);max-width:calc(100vw - 24px);overflow-x:auto} .bulk > *{flex:none}
 /* account */
 .acc-h{margin-top:4px} .acc-top{padding:18px 16px;gap:14px;flex-wrap:wrap} .av.big,.acc-ph{width:76px;height:76px} .acc-t button{flex:1;justify-content:center} .acc-b{padding:16px} .lv{flex-wrap:wrap;padding:14px} .acc-out{width:100%;justify-content:center} .acc-h .acc-n h1{font-size:20px}
-@media (max-width:374px){ :root{--pad:12px} #new-wa{font-size:0;gap:0;width:44px;padding:0;justify-content:center} #new-wa svg{width:20px;height:20px} }
-@media (min-width:600px){ .kpis{grid-template-columns:repeat(4,1fr)} .card.table .m-cards tbody{grid-template-columns:1fr 1fr} .d-body,.d-head .row,.d-head .meta{width:100%;max-width:640px;margin-inline:auto} dialog{width:min(560px,100vw);margin-inline:auto} }
+@media (max-width:374px){ :root{--pad:12px} }
+@media (min-width:600px){ .kpis{grid-template-columns:repeat(4,1fr)} .card.table .m-cards tbody{grid-template-columns:repeat(2,minmax(0,1fr))} .d-body,.d-head .row,.d-head .meta{width:100%;max-width:640px;margin-inline:auto} dialog{width:min(560px,100vw);margin-inline:auto} }
 .rep-grid td.end{display:flex!important;align-items:baseline;gap:12px} .rep-grid td.end .sub-t{order:-1}
 .d-card[style*=flex] > .btn,.d-card[style*=flex] > button{flex:1 1 40%;justify-content:center;white-space:nowrap}
 .nav-more a span:not(.count){flex:1} textarea[name=address]{min-height:72px}
 nav > a.more .count{right:calc(50% + 11px)}
 .m-lab td.end:not([data-l]) > button{flex:1;justify-content:center}
+
+.m-pic{gap:12px;align-items:center} .card.table tr > td.m-pic{display:flex} .m-pic > div{flex:1;min-width:0}
