@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=55';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=56';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -554,6 +554,7 @@ async function push() {
   if (!plain.length) return;
   rows = plain;
   const { error } = await sb.from('records').upsert(rows);
+  if (error?.code === '42501') { listeners.forEach(cb => cb({ error: 'مش مسموح لحسابك' })); setTimeout(() => location.reload(), 1500); return; }   // refused, not failed: show what is really saved
   if (error) { console.error(error); rows.forEach(r => snap.delete(`${r.collection}|${r.id}`)); listeners.forEach(cb => cb({ error: 'التعديل ما اتحفظش على السيرفر. هنحاول تاني.' })); setTimeout(schedulePush, 4000); }
 }
 
@@ -581,10 +582,38 @@ function live() {
 // ---- auth: email + password only. No self sign-up, no self reset: the admin sends invite / new-password links.
 var linkType = null, linkError = null;
 export const link = () => ({ type: linkType, error: linkError });
+const SEEN = 'velvina-seen', DAY = 864e5;
+const seen = () => localStorage.setItem(SEEN, Date.now());
+if (cloud) { let t = 0; for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (session && Date.now() - t > 6e4) { t = Date.now(); seen(); } }, { passive: true });
+  setInterval(() => { if (session && Date.now() - (+localStorage.getItem(SEEN) || Date.now()) > DAY) location.reload(); }, 6e5); }
+
+// ---- two-step sign-in: a 6-digit code from an authenticator app. The database refuses everything until it is entered.
+export var codeNeeded = false;
+const codeDue = async () => { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); return data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2'; };
+const factors = async () => { const { data, error } = await sb.auth.mfa.listFactors(); if (error) throw new Error('ما وصلناش للسيرفر، جرّب تاني'); return data.all; };
+const tryCode = async (factorId, code) => {
+  code = String(code || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
+  if (code.length !== 6) throw new Error('الكود 6 أرقام.');
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
+  if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'الكود غلط أو انتهى. اكتب الكود اللي ظاهر دلوقتي.' : error.message);
+};
+export async function enterCode(code) { await tryCode((await factors()).find(f => f.status === 'verified').id, code); session = (await sb.auth.getSession()).data.session; codeNeeded = false; }
+export const twoStep = async () => (await factors()).some(f => f.status === 'verified');
+export async function twoStepStart() {
+  for (const f of await factors()) if (f.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: f.id });   // left from a time it was not finished
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'Velvina Ops', friendlyName: `Velvina ${Date.now()}` });
+  if (error) throw new Error(error.message); return { id: data.id, qr: 'data:image/svg+xml,' + encodeURIComponent(data.totp.qr_code.slice(data.totp.qr_code.indexOf('<'))), secret: data.totp.secret };
+}
+export async function twoStepFinish(id, code) { await tryCode(id, code); await sb.auth.signOut({ scope: 'others' }); }
+export async function twoStepOff(code) {
+  const f = (await factors()).find(x => x.status === 'verified'); await tryCode(f.id, code);
+  const { error } = await sb.auth.mfa.unenroll({ factorId: f.id }); if (error) throw new Error(error.message);
+  await sb.auth.refreshSession();
+}
 export async function signInPw(email, password) {
   const { error } = await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
   if (error) throw error;
-  location.replace(location.pathname + '#today'); location.reload();
+  seen(); location.replace(location.pathname + '#today'); location.reload();
 }
 export async function setPassword(pw) {
   const { error } = await sb.auth.updateUser({ password: pw });
@@ -592,11 +621,13 @@ export async function setPassword(pw) {
   location.replace(location.pathname + '#today'); location.reload();
 }
 // the current one is asked for first, so an open laptop is not enough to take over an account
-export async function changePassword(now, next) {
+export async function changePassword(now, next, code) {
   if (!cloud) throw new Error('مش متاح في النسخة التجريبية');
   const { error: wrong } = await sb.auth.signInWithPassword({ email: session.user.email, password: now });
   if (wrong) throw new Error(/invalid/i.test(wrong.message) ? 'الباسورد الحالي غلط.' : wrong.message);
+  if (await codeDue()) await enterCode(code);   // signing in again asks for the code again
   const { error } = await sb.auth.updateUser({ password: next });
+  if (!error) await sb.auth.signOut({ scope: 'others' });   // whoever was in with the old one is out
   if (error) throw new Error(/different/i.test(error.message) ? 'الجديد لازم يكون مختلف عن الحالي.' : /weak|at least/i.test(error.message) ? 'الباسورد ضعيف، اختار واحد أطول.' : error.message);
 }
 // profile photos
@@ -613,7 +644,7 @@ export const leaves = () => Object.entries(db.leaves || {}).map(([id, l]) => ({ 
 export const setLeave = (id, patch) => saveOne('leaves', id, { ...db.leaves?.[id], ...patch, at: new Date().toISOString() });
 // demo only: look at the app the way each role sees it
 export const demoRole = role => { if (cloud) return; role ? localStorage.setItem('velvina-demo-role', role) : localStorage.removeItem('velvina-demo-role'); location.reload(); };
-export async function signOut() { await sb.auth.signOut(); location.replace(location.pathname); location.reload(); }
+export async function signOut() { await sb.auth.signOut({ scope: 'local' }); location.replace(location.pathname); location.reload(); }
 
 // team (admin)
 export async function teamList() {
@@ -637,11 +668,14 @@ if (cloud) {
   const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
   linkType = h.get('type') || q.get('type');
   linkError = h.get('error_description') || q.get('error_description');
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+  const { createClient } = await (await import('./libs.js?v=56')).lib('supabase');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
   session = (await sb.auth.getSession()).data.session;
-  if (session) {
-    member = (await sb.from('team').select('email,name,role,active,created_at').ilike('email', session.user.email).maybeSingle()).data;
+  // a whole day without a touch on this device: ask for the password again
+  if (session && !linkType && Date.now() - (+localStorage.getItem(SEEN) || Date.now()) > DAY) { await sb.auth.signOut({ scope: 'local' }); session = null; }
+  if (session) { seen(); if (await codeDue()) codeNeeded = true; }
+  if (session && !codeNeeded) {
+    member = (await sb.from('team').select('email,name,role,active,created_at').ilike('email', session.user.email.replace(/[\\%_]/g, '\\$&')).maybeSingle()).data;
     if (member && !member.active) member = null;
     if (member) { await pull(); live(); }
   }

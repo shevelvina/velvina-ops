@@ -1,11 +1,11 @@
-import * as S from './store.js?v=55';
-import * as XL from './excel.js?v=55';
-import './menu.js?v=55';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=55';
-import { thumb, loadPhotos } from './photos.js?v=55';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=55';
-import * as RV from './reviews.js?v=55';
-import * as WA from './whatsapp.js?v=55';
+import * as S from './store.js?v=56';
+import * as XL from './excel.js?v=56';
+import './menu.js?v=56';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=56';
+import { thumb, loadPhotos } from './photos.js?v=56';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=56';
+import * as RV from './reviews.js?v=56';
+import * as WA from './whatsapp.js?v=56';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -192,7 +192,7 @@ function stockTable(items) {
       <td class="num" style="text-align:right">${i.min}</td>
       <td>${low ? '<span class="pill low"><i class="dot"></i>اطلب دلوقتي</span>' : '<span class="pill ok"><i class="dot"></i>كويس</span>'}</td>
       ${mRow(`<span class="en">${esc(i.name)}</span>`, '', `<span class="${low?'stuck':''}">على الرف <b class="num">${i.stock}</b></span>${prod ? ` · متاح ${av}` : ''} · الحد ${i.min}`, `<span class="meter ${low?'low':''}"><span class="bar"><i style="width:${pct}%"></i></span></span>`)}
-      <td class="end"><button class="small ghost adj" data-sku="${i.sku}">تعديل</button></td></tr>`; }).join('')}</tbody></table></div>`;
+      <td class="end"><button class="small ghost adj" data-sku="${esc(i.sku)}">تعديل</button></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
 const kpi = (k, v, s, opts = {}) => `<div class="card kpi ${opts.alert?'alert':''}" ${opts.go?`data-go="${opts.go}"`:''}>
@@ -341,10 +341,10 @@ const views = {
       <h2>دفعات التصنيع <span class="n">${d.batches.length}</span></h2>
       ${d.batches.length ? `<div class="card table"><table class="m-foot-act"><thead><tr><th>الدفعة</th><th>الصنف</th><th>الكمية</th><th>المورّد</th><th>متوقع</th><th>المرحلة</th><th class="end"></th></tr></thead><tbody>
         ${d.batches.map(b => { const nx = steps[steps.indexOf(b.status)+1];
-          return `<tr><td class="num" style="text-align:right">#${b.id}</td><td class="en">${esc(S.item(b.sku).name)}</td><td class="num" style="text-align:right">${b.countedQty ?? b.qty}</td>
+          return `<tr><td class="num" style="text-align:right">#${esc(b.id)}</td><td class="en">${esc(S.item(b.sku).name)}</td><td class="num" style="text-align:right">${b.countedQty ?? b.qty}</td>
           <td>${esc(b.supplier)||'—'}</td><td>${b.expected?date(b.expected):'—'}</td><td><span class="pill ${b.status==='counted'?'ok':''}"><i class="dot"></i>${S.BATCH[b.status]}</span></td>
           ${mRow(`<span class="en">${esc(S.item(b.sku).name)}</span>`, `<span class="pill ${b.status==='counted'?'ok':''}"><i class="dot"></i>${S.BATCH[b.status]}</span>`, `دفعة ${b.id} · ${b.countedQty ?? b.qty} قطعة${b.expected ? ` · متوقعة ${date(b.expected)}` : ''}`, esc(b.supplier || ''))}
-          <td class="end">${nx ? `<button class="small adv-batch" data-id="${b.id}">${S.BATCH[nx]} ←</button>` : ''}</td></tr>`; }).join('')}
+          <td class="end">${nx ? `<button class="small adv-batch" data-id="${esc(b.id)}">${S.BATCH[nx]} ←</button>` : ''}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="card">${empty('مفيش دفعات لسه', 'أول ما المصنع يأكد طلبية، سجّلها هنا.')}</div>`}
       <h2>آخر الحركات</h2>
       ${d.moves.length ? `<div class="card table"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>السبب</th><th class="end">المرجع</th></tr></thead><tbody>
@@ -404,19 +404,19 @@ const views = {
       body = `<div class="bar" style="display:flex;margin-bottom:12px"><span style="flex:1"></span>
           <button class="primary" id="new-ticket">${icon('plus')}طلب جديد</button></div>
         ${tk.length ? `<div class="card table"><table class="m-foot-act"><thead><tr><th>#</th><th>العميلة</th><th>النوع</th><th>السبب</th><th>الحالة</th><th class="end"></th></tr></thead><tbody>
-          ${tk.map(t => `<tr><td class="num" style="text-align:right">#${t.id}<span class="sub-t en">${esc(t.orderNo)}</span></td>
+          ${tk.map(t => `<tr><td class="num" style="text-align:right">#${esc(t.id)}<span class="sub-t en">${esc(t.orderNo)}</span></td>
             <td><span class="main-t">${esc(t.name)}</span><span class="sub-t">${ago(t.createdAt)}</span></td>
             <td>${S.TICKET_TYPE[t.type]}</td><td>${esc(t.reason)}${t.note?`<span class="sub-t">${esc(t.note)}</span>`:''}</td>
             <td><span class="pill ${t.status==='resolved'?'ok':t.status==='rejected'?'low':t.status==='open'?'new':''}"><i class="dot"></i>${S.TICKET[t.status]}</span></td>
             ${mRow(esc(t.name), `<span class="pill ${t.status==='resolved'?'ok':t.status==='rejected'?'low':t.status==='open'?'new':''}"><i class="dot"></i>${S.TICKET[t.status]}</span>`, `${S.TICKET_TYPE[t.type]} · ${esc(t.reason)}`, esc(t.note || ''), `<bdi class="en">${esc(t.orderNo)}</bdi> · ${ago(t.createdAt)}`)}
             <td class="end"><div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
               <a class="btn small" style="text-decoration:none" target="_blank" rel="noopener" href="${S.waLink(t.phone)}" aria-label="واتساب">${icon('wa')}<span class="m-only">واتساب</span></a>
-              ${S.TICKET_NEXT[t.status].map(s => `<button class="small ${s==='rejected'?'ghost danger':''} tk" data-id="${t.id}" data-to="${s}">${S.TICKET[s]}</button>`).join('')}</div></td></tr>`).join('')}
+              ${S.TICKET_NEXT[t.status].map(s => `<button class="small ${s==='rejected'?'ghost danger':''} tk" data-id="${esc(t.id)}" data-to="${s}">${S.TICKET[s]}</button>`).join('')}</div></td></tr>`).join('')}
         </tbody></table></div>` : `<div class="card">${empty('مفيش طلبات', 'لما عميلة تطلب ترجّع أو تبدّل، سجّلها هنا.', 'support')}</div>`}`;
     } else {
       body = `<p class="note" style="margin:0 0 12px"><span class="en">{name} {no} {items} {total} {payment} {address} {tracking}</span></p>
-        <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${t.id}">نسخ</button></div>
-          <textarea class="tpl-b" data-id="${t.id}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
+        <div class="tpl-grid">${S.data().templates.map(t => `<div class="card tpl"><div class="tpl-h"><b>${esc(t.title)}</b><button class="small ghost cp" data-id="${esc(t.id)}">نسخ</button></div>
+          <textarea class="tpl-b" data-id="${esc(t.id)}" rows="5" ${isManager() ? '' : 'readonly'}>${esc(t.body)}</textarea></div>`).join('')}</div>`;
     }
     return `<div class="head"><div><h1 class="ar">خدمة العملاء</h1></div><span class="grow"></span>
         ${WA.switchView({ esc, admin: isAdminUser() })}</div>
@@ -456,7 +456,7 @@ const views = {
         <select id="af-col" style="width:auto"><option value="">كل الأنواع</option>${Object.entries(TYPES).map(([k,v]) => `<option value="${k}" ${k===auditF.collection?'selected':''}>${v}</option>`).join('')}</select>
         <button class="ghost" id="af-refresh">تحديث</button><button id="export">${icon('down')}نسخة احتياطية</button></div>
       ${!auditCache ? `<div class="card">${empty('بنحمّل…')}</div>` : rows.length ? `<div class="card table"><table><thead><tr><th>الوقت</th><th>مين</th><th>التعديل</th><th class="end"></th></tr></thead><tbody>
-        ${rows.filter(r => !['seq','moves','components'].includes(r.collection) || auditF.collection).map(r => `<tr class="click au" data-id="${r.id}">
+        ${rows.filter(r => !['seq','moves','components'].includes(r.collection) || auditF.collection).map(r => `<tr class="click au" data-id="${esc(r.id)}">
           <td style="white-space:nowrap">${time(r.at)}</td>
           <td>${nameOf(r.actor) ? `<div class="who" title="${esc(r.actor)}">${face(r.actor, nameOf(r.actor))}<span>${esc(nameOf(r.actor))}</span></div>` : `<span class="en" style="font-size:12px">${esc(r.actor)}</span>`}</td>
           <td>${describe(r)}</td>
@@ -497,7 +497,7 @@ const views = {
       <div class="card table"><table class="m-lab"><thead><tr><th>المنتج</th><th>السعر</th><th>تكلفة الوحدة</th><th>التغليف</th><th class="end">الهامش</th></tr></thead><tbody>
         ${prods.map(i => { const c = unitCost(i.sku), pk = packFor(i.sku), m = i.price - c - pk;
           return `<tr><td class="en">${esc(i.name)}</td><td data-l="السعر">${egp(i.price)}</td>
-          <td data-l="تكلفة الوحدة">${i.kind === 'bundle' ? `<span class="note">${egp(c)}</span>` : `<input class="ucost num" data-sku="${i.sku}" type="number" min="0" value="${costs[i.sku] ?? ''}" placeholder="—" style="width:90px;text-align:center" ${canEdit ? '' : 'disabled'}>`}</td>
+          <td data-l="تكلفة الوحدة">${i.kind === 'bundle' ? `<span class="note">${egp(c)}</span>` : `<input class="ucost num" data-sku="${esc(i.sku)}" type="number" min="0" value="${costs[i.sku] ?? ''}" placeholder="—" style="width:90px;text-align:center" ${canEdit ? '' : 'disabled'}>`}</td>
           <td data-l="التغليف">${egp(pk)}</td><td class="end" data-l="الهامش">${c ? `${egp(m)} <span class="sub-t">${Math.round(m / i.price * 100)}%</span>` : '<span class="note">حط التكلفة</span>'}</td></tr>`; }).join('')}
         <tr><td colspan="5"><label class="z-f" style="justify-content:flex-start;gap:10px">
           <span>كارت + شنطة للأوردر</span><input class="pcost num" data-k="pack" type="number" min="0" value="${costs.pack ?? ''}" placeholder="—" ${canEdit ? '' : 'disabled'}>
@@ -633,9 +633,11 @@ const aboutMe = m => `<div class="card acc-b"><form class="acc-f" id="me-info"><
   ${m && S.cloud ? `<dl class="kv"><dt>الإيميل</dt><dd class="en">${esc(m.email)}</dd>${m.created_at ? `<dt>معانا من</dt><dd>${new Date(m.created_at).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' })}</dd>` : ''}</dl>` : ''}</div>`;
 const lockMe = m => S.cloud ? `<div class="card acc-b"><form class="acc-pw" id="me-pw"><input type="text" autocomplete="username" value="${esc(m?.email)}" readonly hidden>
     <div><label class="f">الباسورد الحالي</label><input name="now" type="password" required class="en" autocomplete="current-password"></div>
-    <div><label class="f">الجديد (8 حروف على الأقل)</label><input name="next" type="password" required minlength="8" class="en" autocomplete="new-password"></div>
-    <div><label class="f">الجديد تاني</label><input name="next2" type="password" required minlength="8" class="en" autocomplete="new-password"></div>
+    <div><label class="f">الجديد (10 حروف على الأقل)</label><input name="next" type="password" required minlength="10" class="en" autocomplete="new-password"></div>
+    <div><label class="f">الجديد تاني</label><input name="next2" type="password" required minlength="10" class="en" autocomplete="new-password"></div>
+    <div id="me-2c" hidden><label class="f">كود الدخول</label><input name="code" inputmode="numeric" maxlength="6" class="en" autocomplete="one-time-code"></div>
     <button>غيّر الباسورد</button><p class="note" id="me-msg" role="alert"></p></form></div>
+  <div class="card acc-b acc-2s"><div><b>كود عند الدخول</b><small id="s2-t">…</small></div><button id="s2-b" hidden></button></div>
   <button class="danger acc-out" id="me-out">خروج</button>` : `<div class="card acc-b"><p class="note" style="margin:0">الباسورد والخروج بيظهروا على النسخة اللايف بس</p></div>`;
 function myLeaves() {
   const l = S.leaves().filter(x => x.email === S.myEmail()).sort((a, b) => b.from.localeCompare(a.from));
@@ -665,6 +667,27 @@ function leaveForm() {
     b.disabled = true;
     try { await S.setLeave(`${Date.now()}-${S.myEmail()}`, { email: S.myEmail(), name: meName() || 'فريق Velvina', from, to, note: f.note.value.trim(), status: isManager() ? 'ok' : 'wait' }); closeModal(); toast(isManager() ? 'الإجازة اتسجلت' : 'الطلب اتبعت للمدير'); }
     catch (err) { b.disabled = false; say(err.message); } };
+}
+const codeInput = '<input name="code" required inputmode="numeric" maxlength="6" class="en code6" autocomplete="one-time-code" placeholder="000000" aria-label="الكود">';
+function codeForm(id, save) {   // the last step of turning it on or off
+  $('#cx').onclick = () => modal.close();
+  $(id).onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('.primary'), m = $('#s2-msg'); b.disabled = true; m.textContent = '';
+    try { await save(e.target.code.value); modal.close(); render(); toast(id === '#s2f' ? 'كود الدخول اشتغل' : 'كود الدخول وقف'); } catch (err) { m.textContent = err.message; b.disabled = false; e.target.code.select(); } };
+}
+async function twoStepForm() {
+  const b = $('#s2-b'); b.disabled = true; let f; try { f = await S.twoStepStart(); } catch (err) { b.disabled = false; return fail(err.message); }
+  b.disabled = false;
+  openModal(`<form id="s2f"><div class="m-head"><h3>كود عند الدخول</h3></div><div class="m-body s2">
+    <p>1. افتح Google Authenticator أو Passwords على موبايلك وصوّر المربع.</p><img alt="QR" src="${esc(f.qr)}" width="180" height="180">
+    <p class="note">أو اكتب المفتاح: <bdi class="en">${esc(f.secret)}</bdi><br>احتفظ بيه في مكان أمان، هتحتاجه لو الموبايل ضاع.</p>
+    <p>2. اكتب الكود اللي ظهرلك.</p>${codeInput}<p class="note" id="s2-msg" role="alert" style="color:var(--bad)"></p></div>
+    <div class="m-foot"><button class="primary">تشغيل</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
+  codeForm('#s2f', c => S.twoStepFinish(f.id, c));
+}
+function twoStepOffForm() {
+  openModal(`<form id="s2x"><div class="m-head"><h3>إيقاف كود الدخول</h3><p>الحساب هيفتح بالباسورد بس.</p></div><div class="m-body s2">${codeInput}<p class="note" id="s2-msg" role="alert" style="color:var(--bad)"></p></div>
+    <div class="m-foot"><button class="primary danger">إيقاف</button><button type="button" class="ghost" id="cx">رجوع</button></div></form>`);
+  codeForm('#s2x', S.twoStepOff);
 }
 function cancelForm(no) {
   openModal(`<form id="cf"><div class="m-head"><h3>إلغاء <span class="en">${esc(no)}</span></h3></div>
@@ -744,7 +767,7 @@ function openDrawer(no) {
         <div class="who d-who" style="margin-bottom:10px"><span class="av">${initial(o.name)}</span><div><span class="main-t">${esc(o.name)}</span><span class="sub-t en">${esc(o.phone)}</span></div>
           <a class="btn small" style="margin-inline-start:auto;text-decoration:none" href="tel:${esc(o.phone.replace(/[^\d+]/g,''))}">اتصال</a>
           <a class="btn small" style="text-decoration:none" href="${wa}" target="_blank" rel="noopener">${icon('wa')}واتساب</a></div>
-        <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select>
+        <select id="qr" style="margin-bottom:10px"><option value="">رد جاهز على واتساب…</option>${S.data().templates.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select>
         <dl class="kv">${pickup ? '<dt>الاستلام</dt><dd>من عندنا</dd>' : `<dt>المحافظة</dt><dd>${esc(o.gov)}</dd><dt>العنوان</dt><dd>${esc(o.address)}</dd>`}
         ${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl>
         ${S.phoneKey(o.phone) ? `<button class="small ${S.isVrobo(o.phone) ? '' : 'ghost'}" id="d-vrobo" style="margin-top:10px">${S.isVrobo(o.phone) ? 'العميل ده Vrobo · شيل التصنيف' : 'صنّف العميل Vrobo'}</button>` : ''}${isManager() ? `<button class="small ghost" id="d-test" style="margin-top:10px">${S.isTest(o) ? 'ده أوردر حقيقي' : 'علّمه أوردر تجربة'}</button>` : ''}</div></div>
@@ -842,7 +865,7 @@ function shopZones() {
     <div class="zones">${S.rules().zones.map(z => { const mine = ZONES.filter(b => z.rest || b.govs.some(g => z.govs.includes(g))), c = mine.map(b => b.cost), lo = Math.min(...c), hi = Math.max(...c);
       return `<div class="card zone"><div class="z-h"><b>${z.rest || z.govs.length >= S.govs.length ? 'كل المحافظات' : esc(z.name)}</b>${c.length ? `<span class="z-cost">تكلفة Bosta ${lo === hi ? egp(lo) : `${lo}–${egp(hi)}`}</span>` : ''}</div>
         <div class="z-g">${z.rest || z.govs.length >= S.govs.length ? 'سعر واحد لكل المحافظات' : z.govs.join('، ')}</div>
-        ${z.rates.map(r => `<label class="z-f"><span>${z.rates.length > 1 || when(r) ? esc([r.name, when(r)].filter(Boolean).join(' · ')) : 'على العميلة'}</span><input class="sfee num" data-z="${esc(z.id)}" data-r="${esc(r.id)}" type="number" min="0" step="any" value="${r.price}" ${can ? '' : 'disabled'}><span>ج</span></label>`).join('')}
+        ${z.rates.map(r => `<label class="z-f"><span>${z.rates.length > 1 || when(r) ? esc([r.name, when(r)].filter(Boolean).join(' · ')) : 'على العميلة'}</span><input class="sfee num" data-z="${esc(z.id)}" data-r="${esc(r.id)}" type="number" min="0" step="any" value="${esc(r.price)}" ${can ? '' : 'disabled'}><span>ج</span></label>`).join('')}
         ${z.other ? '<div class="note">فيه سعر بالوزن أو من شركة شحن على الموقع، مش بيتحسب هنا.</div>' : ''}</div>`; }).join('') || `<div class="card">${empty('مفيش سعر شحن لمصر على Shopify')}</div>`}</div>`;
 }
 function discountForm(d = null) {
@@ -863,7 +886,7 @@ function discountForm(d = null) {
 }
 
 function orderForm(source, edit = null) {
-  const opts = S.data().items.filter(i => i.kind !== 'packaging' && (!S.isOff(i) || edit?.lines.some(l => l.sku === i.sku))).map(i => `<option value="${i.sku}">${esc(i.name)} · ${i.price} ج</option>`).join('');
+  const opts = S.data().items.filter(i => i.kind !== 'packaging' && (!S.isOff(i) || edit?.lines.some(l => l.sku === i.sku))).map(i => `<option value="${esc(i.sku)}">${esc(i.name)} · ${i.price} ج</option>`).join('');
   const lrow = `<div class="lrow"><select name="sku">${opts}</select><input name="qty" type="number" min="1" value="1" class="num"><button type="button" class="ghost small rm" aria-label="شيل">${icon('x')}</button></div>`;
   openModal(`<form id="of">
     <div class="m-head"><h3>${edit ? `تعديل <span class="en">${esc(edit.no)}</span>` : source==='whatsapp'?'أوردر واتساب جديد':'أوردر موقع'}</h3></div>
@@ -979,11 +1002,11 @@ function adjustForm(sku) {
   openModal(`<form id="af"><div class="m-head"><h3 class="en" style="text-align:right">${esc(i.name)}</h3><p>الكمية دلوقتي <span class="num">${i.stock}</span></p></div>
   <div class="m-body">${full ? `<div class="grid2">
     <div><label class="f">اسم المنتج</label><input name="pname" required class="en" value="${esc(i.name)}"></div>
-    <div><label class="f">السعر (ج)</label><input name="price" type="number" min="1" step="any" required class="num" value="${i.price}"></div>
+    <div><label class="f">السعر (ج)</label><input name="price" type="number" min="1" step="any" required class="num" value="${esc(i.price)}"></div>
   </div><p class="note">الاسم والسعر والكمية متربطين بـ Shopify: أي تعديل هنا بيسمّع هناك، والعكس.</p>` : ''}<div class="grid2">
     <div><label class="f">نوع التعديل</label><select name="reason"><option value="count">جرد (الكمية الفعلية)</option><option value="manual">إضافة</option><option value="damage">تالف (خصم)</option></select></div>
     <div><label class="f">الرقم (سيبه فاضي لو الكمية زي ما هي)</label><input name="n" type="number" min="0" class="num"></div>
-    <div><label class="f">الحد الأدنى للتنبيه</label><input name="min" type="number" min="0" value="${i.min}" class="num"></div>
+    <div><label class="f">الحد الأدنى للتنبيه</label><input name="min" type="number" min="0" value="${esc(i.min)}" class="num"></div>
   </div></div>
   <div class="m-foot"><button class="primary">حفظ</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
   $('#cx').onclick = () => modal.close();
@@ -1007,7 +1030,7 @@ function productForm() {
 }
 
 function batchForm() {
-  const opts = S.data().items.filter(i=>i.kind!=='bundle' && !S.isOff(i)).map(i=>`<option value="${i.sku}">${esc(i.name)}</option>`).join('');
+  const opts = S.data().items.filter(i=>i.kind!=='bundle' && !S.isOff(i)).map(i=>`<option value="${esc(i.sku)}">${esc(i.name)}</option>`).join('');
   openModal(`<form id="bf"><div class="m-head"><h3>دفعة تصنيع جديدة</h3></div>
   <div class="m-body"><div class="grid2">
     <div><label class="f">الصنف</label><select name="sku">${opts}</select></div>
@@ -1026,7 +1049,7 @@ function batchForm() {
 function countForm(bt) {
   openModal(`<form id="cnt"><div class="m-head"><h3>عدّ الدفعة</h3></div>
     <div class="m-body"><p class="note" style="margin:0"><span class="en">${esc(S.item(bt.sku).name)}</span> · المطلوب ${bt.qty}</p>
-      <label class="f">الكمية اللي اتعدّت فعلًا</label><input name="n" type="number" min="0" step="1" required class="num" value="${bt.qty}" autofocus></div>
+      <label class="f">الكمية اللي اتعدّت فعلًا</label><input name="n" type="number" min="0" step="1" required class="num" value="${esc(bt.qty)}" autofocus></div>
     <div class="m-foot"><button class="primary">ضيفها للمخزون</button><button type="button" class="ghost" id="cx">إلغاء</button></div></form>`);
   $('#cx').onclick = () => modal.close();
   $('#cnt').onsubmit = e => { e.preventDefault(); const n = +e.target.n.value; S.advanceBatch(bt.id, n); closeModal(); render(); toast(`${n} قطعة دخلت المخزون`); };
@@ -1083,7 +1106,7 @@ function ticketForm(orderNo = '') {
   $('#cx').onclick = () => modal.close();
   $('#tf').onsubmit = e => { e.preventDefault(); const f = e.target; if (!f.orderNo) return;
     const t = S.addTicket({ orderNo: f.orderNo.value, type: f.type.value, reason: f.reason.value, note: f.note.value.trim() });
-    supTab = 'tickets'; closeModal(); toast(`طلب #${t.id} اتسجل`); };
+    supTab = 'tickets'; closeModal(); toast(`طلب #${esc(t.id)} اتسجل`); };
 }
 
 let teamCache = null;
@@ -1120,10 +1143,10 @@ function describe(r) {
   if (c === 'rates') return `شحن ${esc(n.gov)}: ${fmt(o.fee)} ← ${fmt(n.fee)}`;
   if (c === 'checklist') return `${n.done ? 'خلّص' : 'رجّع'} "${esc(n.title)}"`;
   if (c === 'templates') return `عدّل رد "${esc(n.title)}"`;
-  if (c === 'tickets') return r.action === 'insert' ? `طلب #${n.id} (${S.TICKET_TYPE[n.type]}) لـ <span class="en">${esc(n.orderNo)}</span>` : `طلب #${n.id}: ${S.TICKET[o.status]} ← ${S.TICKET[n.status]}`;
-  if (c === 'batches') return r.action === 'insert' ? `دفعة #${n.id}: <span class="en">${esc(S.item(n.sku)?.name||n.sku)}</span> × ${n.qty}` : `دفعة #${n.id}: ${S.BATCH[o.status]} ← ${S.BATCH[n.status]}`;
+  if (c === 'tickets') return r.action === 'insert' ? `طلب #${esc(n.id)} (${S.TICKET_TYPE[n.type]}) لـ <span class="en">${esc(n.orderNo)}</span>` : `طلب #${esc(n.id)}: ${S.TICKET[o.status]} ← ${S.TICKET[n.status]}`;
+  if (c === 'batches') return r.action === 'insert' ? `دفعة #${esc(n.id)}: <span class="en">${esc(S.item(n.sku)?.name||n.sku)}</span> × ${esc(n.qty)}` : `دفعة #${esc(n.id)}: ${S.BATCH[o.status]} ← ${S.BATCH[n.status]}`;
   if (c === 'profiles') return r.actor?.toLowerCase() === r.record_id ? 'عدّل حسابه' : `عدّل حساب <span class="en">${esc(r.record_id)}</span>`;
-  if (c === 'leaves') return `إجازة ${esc(n.v?.name)}: ${n.v?.from === n.v?.to ? n.v?.from : `${n.v?.from} لحد ${n.v?.to}`} · ${n.v?.status === 'off' ? 'اتلغت' : LEAVE[n.v?.status]?.[0] || ''}`;
+  if (c === 'leaves') return `إجازة ${esc(n.v?.name)}: ${esc(n.v?.from === n.v?.to ? n.v?.from : `${n.v?.from} لحد ${n.v?.to}`)} · ${n.v?.status === 'off' ? 'اتلغت' : LEAVE[n.v?.status]?.[0] || ''}`;
   if (c === 'custNotes') return `ملاحظة على عميلة <span class="en">${esc(r.record_id)}</span>`;
   if (c === 'vrobo') return `${n.v ? 'صنّف العميل' : 'شال العميل'} <span class="en">0${esc(r.record_id)}</span> ${n.v ? 'Vrobo' : 'من Vrobo'}`;
   if (c === 'followed') return `متابعة 14 يوم اتبعتت لـ <span class="en">${esc(r.record_id)}</span>`;
@@ -1547,7 +1570,10 @@ function bind() {
   $('#me-pw') && ($('#me-pw').onsubmit = async e => { e.preventDefault(); const f = e.target, b = f.querySelector('button'), m = $('#me-msg');
     if (f.next.value !== f.next2.value) { m.textContent = 'الباسوردين مش زي بعض.'; return; }
     b.disabled = true; m.textContent = '';
-    try { await S.changePassword(f.now.value, f.next.value); f.reset(); toast('الباسورد اتغيّر'); } catch (err) { m.textContent = err.message; } b.disabled = false; });
+    try { await S.changePassword(f.now.value, f.next.value, f.code.value); f.reset(); toast('الباسورد اتغيّر'); } catch (err) { m.textContent = err.message; } b.disabled = false; });
+  if ($('#s2-b')) S.twoStep().then(on => { const b = $('#s2-b'); if (!b) return;
+    $('#s2-t').textContent = on ? 'شغال' : 'مقفول'; $('#s2-t').className = on ? 'ok' : 'warn'; $('#me-2c').hidden = !on;
+    b.hidden = false; b.className = on ? 'ghost' : 'primary'; b.textContent = on ? 'إيقاف' : 'تشغيل'; b.onclick = on ? twoStepOffForm : twoStepForm; }).catch(err => { if ($('#s2-t')) $('#s2-t').textContent = err.message; });
   $('#invite') && ($('#invite').onclick = inviteForm);
   $('#fm') && ($('#fm').onchange = e => { finMonth = e.target.value || finMonth; render(); });
   $('#add-exp') && ($('#add-exp').onclick = expenseForm);
@@ -1610,8 +1636,8 @@ function pwForm(title, sub, btn, onSubmit, withConfirm) {
   const g = gate(`<h3>${title}</h3>${sub ? `<p class="note">${sub}</p>` : ''}
     <form id="pf" class="gate-form">
       ${withConfirm ? '' : '<input name="email" type="email" required placeholder="الإيميل" class="en" autocomplete="username">'}
-      <input name="pw" type="password" required minlength="${withConfirm ? 8 : 1}" placeholder="${withConfirm ? 'الباسورد الجديد (8 حروف على الأقل)' : 'الباسورد'}" class="en" autocomplete="${withConfirm ? 'new-password' : 'current-password'}">
-      ${withConfirm ? '<input name="pw2" type="password" required minlength="8" placeholder="اكتبه تاني" class="en" autocomplete="new-password">' : ''}
+      <input name="pw" type="password" required minlength="${withConfirm ? 10 : 1}" placeholder="${withConfirm ? 'الباسورد الجديد (10 حروف على الأقل)' : 'الباسورد'}" class="en" autocomplete="${withConfirm ? 'new-password' : 'current-password'}">
+      ${withConfirm ? '<input name="pw2" type="password" required minlength="10" placeholder="اكتبه تاني" class="en" autocomplete="new-password">' : ''}
       <button class="primary">${btn}</button>
       <p class="note" id="pmsg" role="alert"></p>
     </form>`);
@@ -1631,6 +1657,13 @@ function boot() {
     if (error && !session) {
       const g = gate(`<h3>اللينك انتهى</h3><p class="note">اطلب لينك جديد من الأدمن.</p><button id="back" style="width:100%;justify-content:center">رجوع لتسجيل الدخول</button>`);
       g.querySelector('#back').onclick = () => { location.replace(location.pathname); location.reload(); }; return;
+    }
+    if (session && S.codeNeeded) {
+      const g = gate(`<h3>كود الدخول</h3><p class="note">من تطبيق الأكواد على موبايلك</p><form id="cf2" class="gate-form">${codeInput}<button class="primary">دخول</button><p class="note" id="pmsg" role="alert"></p></form><button class="ghost" id="so">خروج</button>`);
+      g.querySelector('#so').onclick = S.signOut; g.querySelector('input').focus();
+      g.querySelector('#cf2').onsubmit = async e => { e.preventDefault(); const f = e.target, b = f.querySelector('button'), m = g.querySelector('#pmsg'); b.disabled = true; m.textContent = '';
+        try { await S.enterCode(f.code.value); if (type) { g.remove(); boot(); } else location.reload(); } catch (err) { m.textContent = err.message; b.disabled = false; f.code.select(); } };
+      return;
     }
     if (session && (type === 'invite' || type === 'recovery')) {
       pwForm(type === 'invite' ? 'أهلًا بيك في Velvina Ops' : 'باسورد جديد', `<span class="en">${esc(session.user.email)}</span>`, 'حفظ الباسورد والدخول',

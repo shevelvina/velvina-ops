@@ -1,8 +1,9 @@
 // Orders ⇄ Excel. One row per order, one quantity column per product.
 // The exported sheet, the empty template and the import all use the same headers.
-import * as S from './store.js?v=55';
+import * as S from './store.js?v=56';
 
-const lib = () => import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');   // loaded only when needed
+import { lib as load } from './libs.js?v=56';
+const lib = () => load('XLSX');   // loaded only when needed
 const products = () => S.sellable();
 const H = { no:'رقم الأوردر', at:'تاريخ الإنشاء', src:'المصدر', name:'الاسم', phone:'الموبايل', gov:'المحافظة', address:'العنوان',
   delivery:'التوصيل', payment:'الدفع', fee:'الشحن', total:'الإجمالي', deposit:'ديبوزت', paid:'اتحصّل', status:'الحالة', tracking:'رقم الشحنة', notes:'ملاحظات' };
@@ -52,7 +53,7 @@ export async function exportItems(list, file, tab) {
 
 // Empty sheet with drop-down lists. SheetJS can't write those, so this one uses ExcelJS (sets window.ExcelJS).
 export async function template() {
-  if (!window.ExcelJS) await import('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+  await load('ExcelJS');
   const wb = new window.ExcelJS.Workbook(), ws = wb.addWorksheet('الطلبات', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
   const heads = [H.src, H.name, H.phone, H.gov, H.address, H.delivery, H.payment, ...products().map(p => p.name), H.notes];
   ws.columns = heads.map(h => ({ header: h, width: h === H.address || h === H.notes ? 36 : h === H.name ? 22 : 17, style: h === H.phone ? { numFmt: '@' } : {} }));   // phone as text keeps its leading zero

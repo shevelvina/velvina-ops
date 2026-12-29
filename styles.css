@@ -638,3 +638,8 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 
 /* cells and labels meant for the phone only (mobile.css) */
 .m-row,.m-only,.nav-more{display:none}
+
+/* two-step sign-in */
+.acc-2s{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px} .acc-2s small{display:block;color:var(--text-3)} .acc-2s small.ok{color:var(--ok)} .acc-2s small.warn{color:var(--bad)}
+.s2 img{display:block;margin:8px auto 12px;background:#fff;border-radius:8px} .s2 p{margin:0 0 8px} .s2 bdi{user-select:all;word-break:break-all}
+.code6{text-align:center;letter-spacing:.4em;font-size:20px;direction:ltr}
