@@ -160,3 +160,21 @@ nav > a.more .count{right:calc(50% + 11px)}
 .m-lab td.end:not([data-l]) > button{flex:1;justify-content:center}
 
 .m-pic{gap:12px;align-items:center} .card.table tr > td.m-pic{display:flex} .m-pic > div{flex:1;min-width:0}
+
+/* lighter: buttons look 36px, but a finger still gets 44 */
+button,.btn,button.small,.btn.small{min-height:36px;font-size:13.5px;padding-block:6px;border-radius:9px;position:relative}
+button.small,.btn.small{padding-inline:12px}
+main button::before,main .btn::before,.top button::before,.d-body button::before,.d-body .btn::before{content:"";position:absolute;inset:-4px 0}
+#new-wa{width:36px;min-height:36px;height:36px;border-radius:10px} #new-wa svg{width:18px;height:18px} #new-wa::before{inset:-4px}
+.top{height:52px} .top-actions{gap:6px} .cmd-trigger{width:40px;min-width:40px} .me-top{width:40px;min-height:40px} .me-top .av{width:30px;height:30px} .crumbs b{font-size:18px}
+.head + .tabs{top:52px} .tabs button{min-height:42px;padding:0 10px;font-size:14px}
+input,select{min-height:42px} .filters select{min-height:38px;font-size:14px}
+.o-acts.open button,.more-m button{min-height:46px} .dp-box button,.call-foot button{min-height:42px}
+.d-foot > button,.d-foot #d-more,.m-foot button{min-height:44px;font-size:14.5px} .d-who .btn{min-height:38px} .d-head .x{width:40px}
+.call-foot #cl-ok{min-height:46px} .call-tel .btn{min-height:42px} .pk{min-height:54px} .lnk{padding:6px 4px;min-height:0} .toast button{min-height:0}
+/* order cards: tighter, one weight of emphasis */
+.card.table .m-cards tbody{gap:8px} .card.table .m-cards tr{padding:12px 14px} .m-t{font-size:15px} .m-s{font-size:14.5px} .m-2{font-size:13px;margin-top:2px} .m-2:has(.m-st){margin-top:7px}
+.m-st .pill{padding:2px 8px;font-size:12px} .m-id{font-size:12.5px}
+h2{margin:22px 0 8px}
+.m-t .m-q{margin-inline-start:6px;font-size:12.5px;color:var(--text-3)}
+.replies td.end .ghost{border-color:transparent;color:var(--text-2)}

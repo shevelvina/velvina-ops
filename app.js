@@ -1,11 +1,11 @@
-import * as S from './store.js?v=57';
-import * as XL from './excel.js?v=57';
-import './menu.js?v=57';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=57';
-import { thumb, loadPhotos } from './photos.js?v=57';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=57';
-import * as RV from './reviews.js?v=57';
-import * as WA from './whatsapp.js?v=57';
+import * as S from './store.js?v=58';
+import * as XL from './excel.js?v=58';
+import './menu.js?v=58';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=58';
+import { thumb, loadPhotos } from './photos.js?v=58';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=58';
+import * as RV from './reviews.js?v=58';
+import * as WA from './whatsapp.js?v=58';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -174,7 +174,7 @@ function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '',
       <td class="c-prod" ${full ? `title="${lineTxt(o)}"` : ''}>${full ? `<div class="who">${o.lines[0] ? thumb(S.item(o.lines[0].sku)) : ''}<div>${prodTxt(o)}</div></div>` : `<span class="en">${lineTxt(o)}</span>`}</td>
       <td class="c-del">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}<span class="sub-t">${payTxt(o, ' · لسه')}</span></td>
       <td class="c-st"><span class="st-l">${pill(o.status)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" title="${esc(o.team.at(-1).text)}">${icon('support')}</span>` : ''}</span>${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}${latePill(o)}</td>
-      ${mRow(esc(o.name), egp(o.total), `<span class="m-cut en">${lineTxt(o)}</span>`, `${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)} · ${payTxt(o, ' · لسه')}${full && S.sourceName(o) !== 'سايت' ? ` · ${S.sourceName(o)}` : ''}`,
+      ${mRow(`${esc(o.name)} <span class="m-q">${o.delivery==='pickup'?'استلام من عندنا':esc(o.gov)}</span>`, egp(o.total), `<span class="m-cut en">${lineTxt(o)}</span>`, o.payment === 'cod' && !o.paid ? '' : payTxt(o),
         `<span class="m-st">${pill(o.status)}${latePill(o)}${o.assignee ? face(mailOf(o.assignee), o.assignee, 'own') : ''}${o.team?.length ? `<span class="has-n" aria-label="فيه ملاحظة">${icon('support')}</span>` : ''}</span><span class="m-id"><bdi class="en">${esc(o.no)}</bdi> · ${ago(o.createdAt)}</span>`,
         `${WA.tag(o)}${o.status === 'new' && tries(o) ? `<span class="sub-t">${triesTxt(o)}</span>` : ''}`,
         [S.isTest(o) ? '<span class="tagx test">تجربة</span>' : '', o.tracking ? `بوليصة <bdi class="en">${esc(o.tracking)}</bdi>` : ''].filter(Boolean).join(' · '))}
@@ -851,6 +851,10 @@ document.addEventListener('click', e => { if (!e.target.closest?.('.more-w') || 
 function closeDrawer() { if (closeMore()) return $('#d-more').focus(); $('#dx')?.click(); }
 function hideDrawer() { curNo = null; drawer.classList.remove('on'); scrim.classList.remove('on'); drawer.setAttribute('aria-hidden','true'); render(); }
 
+// iPad on its side: the order sits beside the page (tablet.css hides the scrim), so the page stays usable under it
+const beside = () => drawer.classList.contains('on') && getComputedStyle(scrim).display === 'none';
+document.addEventListener('pointerdown', e => { if (beside() && !drawer.contains(e.target) && drawer.contains(document.activeElement)) document.activeElement.blur(); }, true);   // saves what was typed before moving on
+
 // ---------- modals ----------
 const openModal = html => { mbody.innerHTML = html; modal.showModal(); };
 const closeModal = () => { modal.close(); render(); };
@@ -1247,6 +1251,7 @@ document.addEventListener('auxclick', e => { if (e.button === 1) newTab(e); }, t
 document.addEventListener('mousedown', e => { if (e.button === 1) newTab(e); }, true);   // no scrolling cursor on the middle button
 // a page opened from such a link: show the page, then open what it asks for, once
 function route() {
+  if (beside()) $('#dx')?.click();
   const [v, qs] = location.hash.slice(1).split('?'), p = Object.fromEntries(new URLSearchParams(qs || ''));
   if (qs) history.replaceState(null, '', `#${v}`);
   if (p.f) { ordersFilter = p.f; codes = null; picked.clear(); }
