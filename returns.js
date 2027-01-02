@@ -1,6 +1,6 @@
 // Customer returns and exchanges: the form, the block inside an order, and the list in customer service.
 // All the numbers come from store.js; `ui` carries app.js's own helpers.
-import * as S from './store.js?v=59';
+import * as S from './store.js?v=60';
 
 const REASONS = ['الريحة مش عاجباها', 'المنتج وصل تالف', 'وصلها منتج غلط', 'حساسية', 'أخرى'], OURS = REASONS.slice(1, 3);   // our mistake: shipping is on us
 const TYPE = { return: 'مرتجع', exchange: 'تبديل' };

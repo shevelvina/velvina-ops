@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=59';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=60';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -768,7 +768,7 @@ if (cloud) {
   const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
   linkType = h.get('type') || q.get('type');
   linkError = h.get('error_description') || q.get('error_description');
-  const { createClient } = await (await import('./libs.js?v=59')).lib('supabase');
+  const { createClient } = await (await import('./libs.js?v=60')).lib('supabase');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
   session = (await sb.auth.getSession()).data.session;
   // a whole day without a touch on this device: ask for the password again

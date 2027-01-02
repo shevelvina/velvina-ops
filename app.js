@@ -1,12 +1,12 @@
-import * as S from './store.js?v=59';
-import * as XL from './excel.js?v=59';
-import './menu.js?v=59';
-import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=59';
-import { thumb, loadPhotos } from './photos.js?v=59';
-import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=59';
-import * as RV from './reviews.js?v=59';
-import * as WA from './whatsapp.js?v=59';
-import * as RT from './returns.js?v=59';
+import * as S from './store.js?v=60';
+import * as XL from './excel.js?v=60';
+import './menu.js?v=60';
+import { dateField, today, inPeriod, isDay, periodName } from './dates.js?v=60';
+import { thumb, loadPhotos } from './photos.js?v=60';
+import { okPhoto, pickPhoto, cropPhoto } from './avatar.js?v=60';
+import * as RV from './reviews.js?v=60';
+import * as WA from './whatsapp.js?v=60';
+import * as RT from './returns.js?v=60';
 
 const $ = s => document.querySelector(s);
 const view = $('#view'), modal = $('#modal'), mbody = $('#modal-body');
@@ -60,6 +60,7 @@ function ask(msg, { ok = 'تمام', danger = false } = {}) {
 const I = {
   today:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   orders:'<path d="M5 7h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 7Z"/><path d="M9 7V5.5a3 3 0 0 1 6 0V7"/>',
+  archive:'<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>',
   shipping:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/>',
   inventory:'<path d="M4 8l8-4 8 4-8 4-8-4Z"/><path d="M4 8v8l8 4 8-4V8M12 12v8"/>',
   team:'<circle cx="12" cy="8" r="3.4"/><path d="M5 20c1-3.6 3.8-5.4 7-5.4s6 1.8 7 5.4"/>',
@@ -81,12 +82,12 @@ const empty = (title, sub = '', ic = 'box') => `<div class="empty">${icon(ic)}<b
 
 // ---------- nav ----------
 const NAV = [
-  ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['shipping','الشحن'],['discounts','الخصومات'],['inventory','المخزون']]],
+  ['تشغيل', [['today','النهارده'],['orders','الطلبات'],['archive','الأرشيف'],['shipping','الشحن'],['discounts','الخصومات'],['inventory','المخزون']]],
   ['العملاء', [['customers','العملاء'],['support','خدمة العملاء'],['reviews','التقييمات']]],
   ['المالية', [['finance','المالية'],['reports','التقارير']]],
   ['الإدارة', [['team','الفريق'],['audit','السجل']]],
 ];
-const TITLES = { today:'النهارده', orders:'الطلبات', shipping:'الشحن', discounts:'الخصومات', inventory:'المخزون', customers:'العملاء', support:'خدمة العملاء', reviews:'التقييمات', team:'الفريق', audit:'السجل', me:'حسابي', finance:'المالية', reports:'التقارير' };
+const TITLES = { today:'النهارده', orders:'الطلبات', archive:'الأرشيف', shipping:'الشحن', discounts:'الخصومات', inventory:'المخزون', customers:'العملاء', support:'خدمة العملاء', reviews:'التقييمات', team:'الفريق', audit:'السجل', me:'حسابي', finance:'المالية', reports:'التقارير' };
 
 const PRIMARY = ['today','orders','shipping','inventory'];
 document.addEventListener('click', () => $('#nav')?.classList.remove('open'));
@@ -144,12 +145,12 @@ function printPacking(list) {
 }
 // what export and print work on: the current tab and filters only; ticks narrow it down, ticks left in another tab don't count
 const orderSelection = () => { const rows = orderRows().rows, t = rows.filter(o => picked.has(o.no)); return t.length ? t : rows; };
-const tabName = () => orderRows().tabs.find(t => t[0] === ordersFilter)?.[1] || '';
+const tabName = () => { const t = orderRows().tabs.find(t => t[0] === ordersFilter)?.[1] || ''; return !inArchive() ? t : ordersFilter === 'a-all' ? 'الأرشيف' : `أرشيف ${t}`; };
 function printOrders(list) {
   document.getElementById('printf')?.remove();
   const fr = document.createElement('iframe'); fr.id = 'printf'; fr.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0';
   document.body.append(fr); const w = fr.contentWindow;
-  const title = `الطلبات: ${tabName()}${list.length < orderRows().rows.length ? ' (مختارة)' : ''}`;
+  const title = `${inArchive() ? '' : 'الطلبات: '}${tabName()}${list.length < orderRows().rows.length ? ' (مختارة)' : ''}`;
   w.document.open(); w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>Velvina orders</title><style>
     @page{size:A4 landscape;margin:10mm}body{font:11px/1.45 system-ui,sans-serif;color:#000;margin:0}h2{margin:0;font-size:17px}p{margin:2px 0 10px}
     table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #999;padding:4px 6px;text-align:right;vertical-align:top}th{background:#eee}.nw{white-space:nowrap}
@@ -163,8 +164,8 @@ let flashNo = null;
 // phone: each table row also carries one cell laid out for a narrow screen (.m-row); mobile.css shows it and hides the rest
 const mRow = (title, side, ...lines) => `<td class="m-row"><div class="m-1"><span class="m-t">${title}</span><span class="m-s">${side}</span></div>${lines.filter(Boolean).map(l => `<div class="m-2">${l}</div>`).join('')}</td>`;
 // full: the orders page, with creation date and source in their own columns
-function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '', full = false } = {}) {
-  if (!rows.length) return `<div class="card">${empty(emptyT, emptyS, 'orders')}${full ? `<div style="text-align:center;margin:-24px 0 28px"><button class="small new-wa">${icon('plus')}أوردر جديد</button></div>` : ''}</div>`;
+function ordersTable(rows, { emptyT = 'مفيش طلبات هنا', emptyS = '', full = false, add = full } = {}) {
+  if (!rows.length) return `<div class="card">${empty(emptyT, emptyS, 'orders')}${add ? `<div style="text-align:center;margin:-24px 0 28px"><button class="small new-wa">${icon('plus')}أوردر جديد</button></div>` : ''}</div>`;
   const all = rows.every(o => picked.has(o.no));
   return `<div class="card table"><table class="m-cards ${full?'full':''}">
     <thead><tr><th class="sel"><input type="checkbox" class="cb pick-all" ${all?'checked':''} aria-label="اختار الكل"></th><th>الأوردر</th>${full?'<th>التاريخ</th><th>المصدر</th>':''}<th>العميلة</th><th class="c-prod">المنتجات</th><th>التوصيل</th><th>الحالة</th><th class="end">الإجمالي</th></tr></thead>
@@ -202,6 +203,8 @@ const kpi = (k, v, s, opts = {}) => `<div class="card kpi ${opts.alert?'alert':'
 
 // ---------- views ----------
 let ordersFilter = 'open', q = '', limit = 50;
+// the archive is a page of its own (same list, its tabs start with a-), and nothing in it shows under the orders page
+const inArchive = () => ordersFilter.startsWith('a-');
 // search by a list of codes (typed or from Excel): stays on while moving between tabs, and ticks what it finds in each one
 let codes = null;
 function codeSearch() {   // where each code landed
@@ -214,14 +217,16 @@ const tickCodes = () => { picked.clear(); if (!codes) return; const { rows } = o
 const pruneTicks = () => { if (!codes) return; const on = new Set(orderRows().rows.map(o => o.no)); [...picked].forEach(n => on.has(n) || picked.delete(n)); limit = Math.max(50, on.size); };
 let fltOpen = false;   // phone only: the filters panel
 const fl = { src: '', pay: '', gov: '', range: '', late: '', mine: '', sort: 'new' };
+const hasQ = o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase());
 // every order in the current tab, search and filters, sorted (not cut to the page limit)
 function orderRows() {
-  const all = S.data().orders;
-  const tabs = [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['awb','بوليصة'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['archive','الأرشيف',all.filter(S.isArchived)],['all','الكل',all]]
-    .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k && !S.isArchived(o))]);
+  const all = S.data().orders.filter(o => S.isArchived(o) === inArchive());
+  const tabs = (inArchive() ? [['a-all','الكل',all], ...[['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي']].map(([k, t]) => ['a-' + k, t, all.filter(o => o.status === k)])]
+    : [['open','المفتوحة',all.filter(o => isOpen(o) && o.status !== 'vrobo')],['new','جديد'],['confirmed','اتأكد'],['postponed','مؤجل'],['vrobo','Vrobo'],['editing','بيتعدل'],['awb','بوليصة'],['packing','بيتجهز'],['ready_pickup','جاهز للاستلام'],['in_transit','في الطريق',all.filter(o => ['handed_to_bosta', 'in_transit'].includes(o.status))],['failed','فشل التوصيل'],['delivered','اتسلم'],['returned','مرتجع'],['cancelled','ملغي'],['all','الكل',all]])
+    .map(([k,t,list]) => [k, t, list || all.filter(o => o.status === k)]);
   let rows = tabs.find(t => t[0] === ordersFilter)?.[2] || all;
   if (codes) { const { found } = codeSearch(); rows = rows.filter(o => found.has(o.no)); }
-  if (q) rows = rows.filter(o => [o.no,o.name,o.phone,o.tracking].join(' ').toLowerCase().includes(q.toLowerCase()));
+  if (q) rows = rows.filter(hasQ);
   if (fl.src) rows = rows.filter(o => fl.src === 'test' ? S.isTest(o) : S.sourceOf(o) === fl.src);
   if (fl.late) rows = rows.filter(isLate);
   if (fl.mine) rows = rows.filter(isMine);
@@ -262,25 +267,28 @@ const views = {
 `;
   },
 
+  archive() { return views.orders(); },
   orders() {
-    const all = S.data().orders;
+    const arch = inArchive(), all = S.data().orders.filter(o => S.isArchived(o) === arch);
     let { tabs, rows } = orderRows();
     const n = rows.length, more = n > limit; rows = rows.slice(0, limit);
     const sel = (k, opts) => `<select class="flt small" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${fl[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const inArch = !arch && q && !n ? S.data().orders.filter(o => S.isArchived(o) && hasQ(o)).length : 0;   // looked for here, but it was put away
     const fltN = Object.entries(fl).filter(([k, v]) => v && !(k === 'sort' && v === 'new')).length;
     const govsUsed = [...new Set(all.map(o => o.delivery === 'pickup' ? 'pickup' : o.gov))].filter(Boolean);
     return `
-      <div class="head"><div><h1 class="ar">الطلبات</h1></div>
-        <span class="grow"></span><div class="o-acts-w"><button class="small" id="o-more" aria-expanded="false" aria-controls="o-acts">المزيد</button><div class="o-acts" id="o-acts"><button class="small" id="o-import">${icon('up')}استيراد Excel</button><button class="small" id="o-export" title="كل بيانات أوردرات الحالة المفتوحة">${icon('down')}تنزيل الأوردرات</button><button class="small" id="o-items" title="مجموع كل صنف في أوردرات الحالة المفتوحة">${icon('down')}تنزيل مجموع الأصناف</button><button class="small" id="o-print">${icon('print')}طباعة</button></div></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، موبايل، أو شحنة" value="${esc(q)}"><kbd>/</kbd></div></div>
+      <div class="head"><div><h1 class="ar">${arch ? 'الأرشيف' : 'الطلبات'}</h1></div>
+        <span class="grow"></span><div class="o-acts-w"><button class="small" id="o-more" aria-expanded="false" aria-controls="o-acts">المزيد</button><div class="o-acts" id="o-acts">${arch ? '' : `<button class="small" id="o-import">${icon('up')}استيراد Excel</button>`}<button class="small" id="o-export" title="كل بيانات أوردرات الحالة المفتوحة">${icon('down')}تنزيل الأوردرات</button><button class="small" id="o-items" title="مجموع كل صنف في أوردرات الحالة المفتوحة">${icon('down')}تنزيل مجموع الأصناف</button><button class="small" id="o-print">${icon('print')}طباعة</button></div></div><div class="search">${icon('search')}<input id="q" placeholder="رقم، اسم، موبايل، أو شحنة" value="${esc(q)}"><kbd>/</kbd></div></div>
       <div class="tabs"><span class="ind"></span>${tabs.map(([k,t,l],i) => `<button data-f="${k}" class="${k===ordersFilter?'on':''} ${l.length?'':'zero'}" title="${i<8?i+1:''}">${t} <span class="c">${l.length}</span></button>`).join('')}</div>
       ${codes ? codesBar(tabs) : ''}
-      <div class="filters ${fltOpen ? 'open' : ''}"><button class="small" id="flt-t" aria-expanded="${fltOpen}">الفلاتر${fltN ? ` <span class="c">${fltN}</span>` : ''}</button><button class="small" id="o-codes">${icon('search')}بحث بالأكواد أو Excel</button>${meName() ? `<button class="small ${fl.mine ? 'on' : ''}" id="flt-mine" aria-pressed="${!!fl.mine}">أوردراتي</button>` : ''}<button class="small ${fl.late ? 'on' : ''}" id="flt-late" aria-pressed="${!!fl.late}">الواقفة <span class="c">${all.filter(isLate).length}</span></button>${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
+      <div class="filters ${fltOpen ? 'open' : ''}"><button class="small" id="flt-t" aria-expanded="${fltOpen}">الفلاتر${fltN ? ` <span class="c">${fltN}</span>` : ''}</button><button class="small" id="o-codes">${icon('search')}بحث بالأكواد أو Excel</button>${meName() ? `<button class="small ${fl.mine ? 'on' : ''}" id="flt-mine" aria-pressed="${!!fl.mine}">أوردراتي</button>` : ''}${arch ? '' : `<button class="small ${fl.late ? 'on' : ''}" id="flt-late" aria-pressed="${!!fl.late}">الواقفة <span class="c">${all.filter(isLate).length}</span></button>`}${sel('range', [['', 'كل الوقت'], ['1', 'النهارده'], ['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوم']])}
         ${sel('src', [['', 'كل المصادر'], ...Object.entries(S.SOURCE), ['test', 'أوردرات التجربة']])}
         ${sel('pay', [['', 'كل طرق الدفع'], ['cod', 'عند الاستلام'], ['unpaid', 'لسه ما اتحصّلش'], ['xpay', 'xpay']])}
         ${sel('gov', [['', 'كل المحافظات'], ...govsUsed.map(g => [g, g === 'pickup' ? 'استلام من عندنا' : g])])}
         ${sel('sort', [['new', 'الأحدث'], ['old', 'الأقدم'], ['total', 'الأعلى قيمة']])}
         ${fltN ? '<button class="small ghost" id="flt-x">مسح الفلاتر</button>' : ''}<span class="grow"></span><span class="note">${n} أوردر</span></div>
-      ${ordersTable(rows, { emptyT: q || codes || fl.src || fl.pay || fl.gov || fl.range ? 'مفيش نتايج' : 'مفيش طلبات هنا', full: true })}
+      ${ordersTable(rows, { emptyT: q || codes || fl.src || fl.pay || fl.gov || fl.range ? 'مفيش نتايج' : arch ? 'مفيش أوردرات في الأرشيف' : 'مفيش طلبات هنا', emptyS: arch && !q ? 'افتح أي أوردر اتسلم أو رجع أو اتلغى، ودوس "انقله للأرشيف".' : '', full: true, add: !arch && !inArch })}
+      ${inArch ? `<div style="text-align:center;margin-top:14px"><button class="small" id="q-arch">لقينا ${inArch} في الأرشيف</button></div>` : ''}
       ${more ? `<div style="text-align:center;margin-top:14px"><button class="small" id="more-rows">اعرض ${Math.min(50, n - limit)} كمان</button></div>` : ''}`;
   },
 
@@ -1247,7 +1255,7 @@ function linkOf(target) {
   if (el.matches('tr.cust')) return linkTo('customers', { cust: d.key });
   if (el.matches('tr.au')) return linkTo('audit', { au: d.id, who: auditF.actor, col: auditF.collection });
   if (el.matches('tr.click,.click-o')) return d.no ? orderLink(d.no) : '';
-  if (el.matches('.tabs button[data-f]')) return linkTo('orders', { f: d.f });
+  if (el.matches('.tabs button[data-f]')) return linkTo(lastView, { f: d.f });
   if (d.ct) return linkTo('customers', { ct: d.ct });
   if (d.st) return linkTo('support', { st: d.st });
   if (el.matches('.adj')) return linkTo('inventory', { sku: d.sku });
@@ -1265,6 +1273,7 @@ function route() {
   if (beside()) $('#dx')?.click();
   const [v, qs] = location.hash.slice(1).split('?'), p = Object.fromEntries(new URLSearchParams(qs || ''));
   if (qs) history.replaceState(null, '', `#${v}`);
+  if (p.f === 'archive') { p.f = 'a-all'; history.replaceState(null, '', '#archive'); }   // links from before the archive had its own page
   if (p.f) { ordersFilter = p.f; codes = null; picked.clear(); }
   if (p.ct) custTag = p.ct;
   if (p.st) supTab = p.st;
@@ -1284,6 +1293,8 @@ function render() {
   let v = views[hashView()] ? hashView() : 'today';
   if (!canSee(v)) v = 'today';
   const changed = v !== lastView; lastView = v;
+  if (['orders', 'archive'].includes(v) && inArchive() !== (v === 'archive')) {   // a search or filter from one list must not hide orders in the other
+    ordersFilter = v === 'archive' ? 'a-all' : 'open'; q = ''; codes = null; picked.clear(); limit = 50; Object.assign(fl, { src: '', pay: '', gov: '', range: '', late: '', mine: '', sort: 'new' }); }
   renderNav(v);
   $('#crumbs').innerHTML = `<span>Velvina · </span><b>${TITLES[v]}</b>`;
   $('#top-actions').innerHTML = `<button class="cmd-trigger" id="cmd-open" aria-label="بحث">${icon('search')}<span>دوّر أو نفّذ أمر</span><kbd>⌘K</kbd></button>
@@ -1420,6 +1431,7 @@ function commands() {
     ['انتقال', 'orders', 'الطلبات', go('orders'), ['G','O']],
     ['انتقال', 'orders', 'الطلبات · مستني تأكيد', go('orders','new')],
     ['انتقال', 'orders', 'الطلبات · جاهز للاستلام', go('orders','ready_pickup')],
+    ['انتقال', 'archive', 'الأرشيف', go('archive')],
     ['انتقال', 'shipping', 'الشحن', go('shipping'), ['G','S']],
     ['انتقال', 'inventory', 'المخزون', go('inventory'), ['G','I']],
     ...(isManager() ? [['انتقال', 'team', 'الفريق', go('team')], ['انتقال', 'audit', 'السجل', go('audit')]] : []),
@@ -1495,7 +1507,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'k' || e.key === 'ArrowUp') { if (rowsEls().length) { e.preventDefault(); kf = Math.max(0, kf - 1); paintKf(true); } }
   else if (e.key === 'Enter' && kf >= 0) { rowsEls()[kf]?.click(); }
   else if (k === 'x' && kf >= 0) { const no = rowsEls()[kf]?.dataset.no; if (no) { picked.has(no) ? picked.delete(no) : picked.add(no); render(); } }
-  else if (/^[1-8]$/.test(k) && lastView === 'orders') { view.querySelectorAll('.tabs button')[+k - 1]?.click(); }
+  else if (/^[1-8]$/.test(k) && ['orders', 'archive'].includes(lastView)) { view.querySelectorAll('.tabs button')[+k - 1]?.click(); }
   else if (e.key === 'Escape' && picked.size) { picked.clear(); render(); }
 });
 
@@ -1549,6 +1561,7 @@ function bind() {
   $('#o-print') && ($('#o-print').onclick = () => { const list = orderSelection(); list.length ? printOrders(list) : fail('مفيش طلبات تتطبع'); });
   $('#o-import') && ($('#o-import').onclick = importForm);
   $('#o-codes') && ($('#o-codes').onclick = codesForm);
+  $('#q-arch') && ($('#q-arch').onclick = () => { ordersFilter = 'a-all'; limit = 50; picked.clear(); Object.assign(fl, { src: '', pay: '', gov: '', range: '', late: '', mine: '' }); location.hash = 'archive'; });
   $('#codes-x') && ($('#codes-x').onclick = () => { codes = null; limit = 50; picked.clear(); render(); });
   $('#new-wa') && ($('#new-wa').onclick = () => orderForm('whatsapp'));
   $('#new-web') && ($('#new-web').onclick = () => orderForm('shopify'));
@@ -1648,7 +1661,7 @@ const ACCESS = {
   support: ['today', 'orders', 'discounts', 'customers', 'support', 'reviews'],
   finance: ['today', 'orders', 'shipping', 'customers', 'finance', 'reports'],
 };
-const canSee = v => v === 'me' || isManager() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);
+const canSee = v => v === 'archive' ? canSee('orders') : v === 'me' || isManager() || (ACCESS[S.auth().member?.role] || ['today']).includes(v);
 const ROLE = { admin:'أدمن', manager:'مدير', confirm:'تأكيد الطلبات', fulfil:'تعبئة وشحن', support:'خدمة عملاء', finance:'مالية' };
 
 function pwForm(title, sub, btn, onSubmit, withConfirm) {
