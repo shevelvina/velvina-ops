@@ -645,3 +645,11 @@ dialog.crop{border:0;border-radius:16px;padding:0;background:var(--paper);color:
 .code6{text-align:center;letter-spacing:.4em;font-size:20px;direction:ltr}
 
 .t-only{display:none!important}
+
+/* returns and exchanges */
+.ret{margin-bottom:8px} .ret p{margin:6px 0 0} .ret .lnk{margin:0} .ret-h{display:flex;align-items:center;justify-content:space-between} .ret-b{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px} .ret-b:not(:has(button)){display:none}
+button.tagx{cursor:pointer;height:auto;min-height:0}
+.ret-r{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;height:auto;padding:12px 16px;border:0;border-radius:0;background:none;box-shadow:none;text-align:start;white-space:normal} .ret-r + .ret-r{border-top:1px solid var(--line)}
+.ret-r small{display:block;margin-top:3px;color:var(--text-3)} .ret-e{flex:none;text-align:end}
+.ret-p{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px} .ret-p + .ret-p{border-top:1px solid var(--line)} .ret-p label,.ret-now{display:flex;align-items:center;gap:10px;cursor:pointer} .ret-p select{width:76px} .ret-now{margin-top:14px}
+.ret-s{margin-top:12px} .ret-s .ln{display:flex;justify-content:space-between;padding:4px 0}

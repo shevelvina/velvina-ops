@@ -2,7 +2,7 @@
 //  • config.js empty  → local demo, browser storage only
 //  • config.js filled → Supabase: shared by the whole team, sign-in required, live updates
 // The rest of the app only ever talks to the in-memory `db`; save() pushes what changed.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=58';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=59';
 const KEY = 'velvina-ops-v1';
 export const cloud = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -78,7 +78,7 @@ export const NEXT = {
 };
 // pickup orders have no label and skip Bosta: confirmed → packing → ready → handed over in person
 const NEXT_PICKUP = { ...NEXT, confirmed:['packing','postponed','vrobo','editing','cancelled'], packing:['ready_pickup','editing','cancelled'], ready_pickup:['delivered','editing','cancelled'], delivered:['returned'] };
-export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => ['editing', 'cancelled'].includes(s) || (o.status === 'awb' && s !== 'packing') ? !o.tracking : s !== 'vrobo' || !(o.deposit || o.paid));
+export const nextFor = o => (o.delivery === 'pickup' ? NEXT_PICKUP : NEXT)[o.status].filter(s => ['editing', 'cancelled'].includes(s) || (o.status === 'awb' && s !== 'packing') ? !o.tracking : s === 'returned' ? !retsOf(o).length : s !== 'vrobo' || !(o.deposit || o.paid));   // once pieces come back one by one, the whole order can't be returned over them
 // what the courier (or we, at pickup) still has to collect: the total less the deposit
 export const codOf = o => Math.max(0, Number(o.total || 0) - (Number(o.deposit) || 0));
 export const DELIVERY = { bosta:'شحن Bosta', pickup:'استلام من عندنا' };
@@ -236,8 +236,105 @@ async function close(action, no, reason) {
   let m = data?.error || '';
   if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
   if (m) throw new Error(m);
-  applyRecord({ collection: 'orders', id: no, data: data.order }); return data.warn || '';
+  applyRecord({ collection: 'orders', id: no, data: data.order });
+  // an exchange has no deposit to give back, and pieces that came back have their own amount: only Shopify's part of the message is true for them
+  if (data.order.swap || retsOf(data.order).length) return data.order.shopOpen ? `الأوردر ما اتقفلش على Shopify: ${data.order.shopOpen}` : '';
+  return data.warn || '';
 }
+
+// ---- after delivery: the customer sends pieces back (return) or swaps them (exchange).
+// Each request is kept on the order in `rets`: wait → back, or dropped. The shelf moves only at "back", and only for those pieces.
+// An exchange also makes a normal new order carrying `swap`; its `deposit` is what she does not pay again, so the courier collects the difference only.
+const r2 = n => Math.round(n * 100) / 100;
+const grossOf = ls => ls.reduce((t, l) => t + Number(l.price) * Number(l.qty), 0);
+export const retsOf = o => (o.rets || []).filter(r => r.status !== 'dropped');
+const backOf = o => retsOf(o).filter(r => r.status === 'back');
+const byNo = no => db.orders.find(o => o.no === no);
+const less = (lines, rets) => {   // lines of the same product are joined, then the returned pieces come off
+  const m = new Map();
+  for (const l of lines) { const x = m.get(l.sku); x ? (x.price = (x.price * x.qty + l.price * l.qty) / (x.qty + l.qty), x.qty += l.qty) : m.set(l.sku, { sku: l.sku, qty: +l.qty, price: +l.price }); }
+  for (const r of rets) for (const l of r.lines) if (m.has(l.sku)) m.get(l.sku).qty -= l.qty;
+  return [...m.values()].filter(l => l.qty > 0);
+};
+export const leftOf = o => less(o.lines, retsOf(o));
+export const canRet = o => o.status === 'delivered' && leftOf(o).length > 0;
+// how an exchange order is paid. She keeps the discount she had (off), pays the shipping agreed on (pay), and her old pieces cover the rest
+export function swapOf(o) {
+  const s = o.swap; if (!s) return { off: 0, ship: 0, used: 0, due: codOf(o), back: 0 };
+  const gross = grossOf(o.lines), had = Math.max(0, s.gross - s.credit), own = Math.max(0, gross - o.subtotal);
+  const off = s.gross > 0 ? r2(Math.max(0, had * Math.min(1, gross / s.gross) - own)) : 0, ship = r2(Math.max(0, (o.fee || 0) - s.pay));
+  const net = r2(Math.max(0, o.total - off - ship)), used = Math.min(s.credit, net);
+  return { off, ship, used, due: r2(net - used), back: r2(s.credit - used) };
+}
+const setSwap = o => { if (o.swap) { const x = swapOf(o); o.deposit = r2(o.total - x.due); } };
+// what these pieces really cost her, with her share of the order's discount
+export const worthOf = (o, lines) => { const g = grossOf(o.lines); return g > 0 ? r2(grossOf(lines) * (o.subtotal - swapOf(o).off) / g) : 0; };
+// money an order really brought: no exchange discounts, no value of pieces that came back
+export const netOf = o => { const x = swapOf(o); return r2(o.total - x.off - x.ship - backOf(o).reduce((t, r) => t + r.value, 0)); };
+// orders whose money counts: delivered, or fully returned piece by piece (the shipping she paid stays with us)
+export const earned = o => o.status === 'delivered' || (o.status === 'returned' && backOf(o).length > 0);
+export const soldLines = o => less(o.lines, backOf(o));
+export const spentLines = o => o.status === 'delivered' ? less(o.lines, backOf(o).filter(r => !r.damaged)) : backOf(o).filter(r => r.damaged).flatMap(r => r.lines);   // left the shelf for good
+export const owedByBosta = o => earned(o) && o.delivery !== 'pickup' && o.payment === 'cod' && !o.settled && codOf(o) > 0;
+const alive = n => !!n && n.status !== 'cancelled' && (n.status !== 'returned' || backOf(n).length > 0);
+export const refundOf = r => r.refund ? 0 : r.type === 'exchange' && alive(byNo(r.newNo)) ? swapOf(byNo(r.newNo)).back : r.value;
+export const canDrop = r => r.status === 'wait' && (r.type === 'return' || !alive(byNo(r.newNo)));
+export const retOpen = r => r.status === 'wait' || (r.status === 'back' && refundOf(r) > 0);
+export const openRets = () => db.orders.flatMap(o => retsOf(o).filter(retOpen).map(r => ({ o, r })));
+export const namesOf = lines => lines.map(l => `${item(l.sku).name}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(' + ');
+export const swapQuote = (o, back, lines, pay) => {   // before saving: what the new order would cost and what is left to pay
+  const ls = lines.map(l => ({ ...l, price: item(l.sku).price })), p = priceOf(ls, o.gov, o.delivery), credit = worthOf(o, back);
+  const n = { lines: ls, subtotal: p.subtotal, fee: p.fee, total: p.subtotal + p.fee };
+  return { ...n, credit, ...swapOf({ ...n, swap: { credit, gross: grossOf(back), pay: pay ? p.fee : 0 } }) };
+};
+export async function startRet(no, { type, lines, reason, value, newLines = [], pay }) {
+  let o = byNo(no); const left = Object.fromEntries(leftOf(o).map(l => [l.sku, l]));
+  if (o.status !== 'delivered') throw new Error('الأوردر لازم يكون اتسلم الأول');
+  if (!lines.length) throw new Error('اختار القطع اللي هترجع');
+  if (lines.some(l => !left[l.sku] || !(l.qty > 0) || l.qty > left[l.sku].qty)) throw new Error('الكمية أكبر من اللي مع العميلة');
+  lines = lines.map(l => ({ sku: l.sku, qty: l.qty, price: left[l.sku].price }));
+  const id = uid(), at = new Date().toISOString(), r = { id, type, lines, reason, status: 'wait', at, by: who(), value: worthOf(o, lines) };
+  if (type === 'exchange') {
+    if (!newLines.length) throw new Error('اختار المنتج البديل');
+    const n = await createOrder({ source: 'whatsapp', via: sourceOf(o), delivery: o.delivery || 'bosta', name: o.name, phone: o.phone, gov: o.gov, address: o.address, payment: 'cod', lines: newLines, notes: `تبديل لأوردر ${no}` });
+    n.swap = { of: no, id, credit: r.value, gross: grossOf(lines), pay: pay ? Number(n.fee) || 0 : 0 }; setSwap(n);
+    n.events.push({ from: n.status, to: 'confirmed', at, by: who(), note: `تبديل لأوردر ${no}` }); n.status = 'confirmed';   // she asked for it herself: nothing to confirm
+    if (o.test) n.test = true;
+    r.newNo = n.no; o = byNo(no);
+  } else {
+    r.value = r2(Number(value));
+    if (!(r.value >= 0) || r.value > netOf(o)) throw new Error(`المبلغ لازم يكون من صفر لحد ${netOf(o)} ج`);
+  }
+  delete o.archived; (o.rets ||= []).push(r);
+  o.events.push({ from: o.status, to: o.status, at, by: who(), note: `${type === 'exchange' ? `تبديل بأوردر ${r.newNo}` : 'العميلة هترجّع'}: ${namesOf(lines)}` });
+  save(); return r;
+}
+const flush = async () => { if (cloud) { clearTimeout(pushTimer); await push(); } };
+export async function retBack(no, id, damaged) {
+  let o = byNo(no), r = o.rets.find(x => x.id === id), warn = '';
+  if (r.status !== 'wait') throw new Error('القطع دي اتسجلت قبل كده');
+  const whole = retsOf(o).length === 1 && !less(o.lines, [r]).length, why = damaged ? DAMAGED : r.reason;
+  if (whole) {   // nothing is left with her: the order itself is returned, and closed in Shopify
+    const mine = r;
+    if (cloud) { await flush(); warn = await close('return', no, why); }
+    else { o.rets = o.rets.filter(x => x !== mine); try { setStatus(no, 'returned', { returnReason: why }); } finally { o.rets.push(mine); } }
+    o = byNo(no); r = (o.rets ||= []).find(x => x.id === id); if (!r) o.rets.push(r = mine);
+  } else if (!damaged) for (const [s, q] of Object.entries(consumption(r.lines))) move(s, q, 'return', no);
+  const at = new Date().toISOString(); Object.assign(r, { status: 'back', backAt: at, damaged: !!damaged });
+  if (!whole) o.events.push({ from: o.status, to: o.status, at, by: who(), note: `رجع${damaged ? ' تالف' : ''}: ${namesOf(r.lines)}` });
+  save(); return warn;
+}
+export function dropRet(no, id) {
+  const o = byNo(no), r = o.rets.find(x => x.id === id);
+  if (!canDrop(r)) throw new Error('الغي أوردر التبديل الأول');
+  r.status = 'dropped'; o.events.push({ from: o.status, to: o.status, at: new Date().toISOString(), by: who(), note: `اتلغى طلب ${TICKET_TYPE[r.type]}: ${namesOf(r.lines)}` }); save();
+}
+export function markRefund(no, id) {   // we only write it down; the money is sent by a person
+  const o = byNo(no), r = o.rets.find(x => x.id === id), amount = refundOf(r); if (r.status !== 'back' || !(amount > 0)) return 0;
+  r.refund = { amount, at: new Date().toISOString(), by: who() };
+  o.events.push({ from: o.status, to: o.status, at: r.refund.at, by: who(), note: `رجّعنا للعميلة ${amount} ج` }); save(); return amount;
+}
+
 // change status and get back a function that puts everything (order + stock) back as it was
 export function setStatusUndoable(no, to, extra = {}) {
   const o = db.orders.find(x => x.no === no), before = JSON.parse(JSON.stringify(o)), m0 = db.moves.length;
@@ -254,7 +351,7 @@ export function setStatusUndoable(no, to, extra = {}) {
 // ---- archive: finished orders put out of sight. The status stays (money, reports and stock still count them), and it is not Shopify's archive.
 // The mark holds the status it was made at, so an archived order that moves again (a late return) comes back into view by itself.
 export const isArchived = o => !!o.archived && o.archived.status === o.status;
-export const canArchive = o => ['delivered', 'returned', 'cancelled'].includes(o.status) && !o.shopOpen && !isArchived(o);
+export const canArchive = o => ['delivered', 'returned', 'cancelled'].includes(o.status) && !o.shopOpen && !isArchived(o) && !retsOf(o).some(retOpen);
 export function setArchived(nos, on) {
   const list = db.orders.filter(o => nos.includes(o.no) && (on ? canArchive(o) : isArchived(o)));
   for (const o of list) if (on) o.archived = { status: o.status, at: new Date().toISOString() }; else delete o.archived;
@@ -323,7 +420,7 @@ export function editOrder(no, { delivery, name, phone, gov, address, payment, li
   Object.assign(o, { delivery, name, phone, payment, notes: notes || '',
     gov: delivery === 'pickup' ? '—' : gov, address: delivery === 'pickup' ? 'استلام من عندنا' : address,
     lines, subtotal, fee, total: subtotal + fee, discountTitle, paid: payment === 'xpay' ? true : was.payment === payment && !!was.paid });
-  save();
+  setSwap(o); save();
 }
 // what an edited order would cost, for the form
 export function editPrice(no, lines, gov, delivery) {
@@ -338,14 +435,14 @@ export async function finishEdit(no) {
     let m = data?.error || '';
     if (error) { m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch {} }
     if (m) throw new Error(/order_?edits|access denied/i.test(m) ? 'Shopify محتاج صلاحية write_order_edits لتطبيق Velvina Ops' : m);
-    applyRecord({ collection: 'orders', id: no, data: data.order }); return data.warn || '';
+    applyRecord({ collection: 'orders', id: no, data: data.order }); const n = byNo(no); if (n.swap) { setSwap(n); save(); } return data.warn || '';
   }
   delete o.editFrom; o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), by: who(), note: 'اتعدّل' }); o.status = 'confirmed'; save(); return '';
 }
 // changed their mind: everything goes back to how it was before the edit
 export function dropEdit(no) {
   const o = db.orders.find(x => x.no === no); if (o.status !== 'editing') return;
-  Object.assign(o, o.editFrom); delete o.editFrom;
+  Object.assign(o, o.editFrom); delete o.editFrom; setSwap(o);
   o.events.push({ from: 'editing', to: 'confirmed', at: new Date().toISOString(), by: who(), note: 'من غير تعديل' }); o.status = 'confirmed'; save();
 }
 
@@ -436,7 +533,7 @@ export function customers() {
     const c = map.get(k) || { phone: o.phone, key: k, name: o.name, gov: '', orders: [], spent: 0 };
     c.name = o.name; if (o.delivery !== 'pickup' && o.gov) c.gov = o.gov;
     c.orders.push(o);
-    if (o.status === 'delivered') c.spent += o.total;
+    if (earned(o)) c.spent += netOf(o);
     map.set(k, c);
   }
   return [...map.values()].map(c => {
@@ -455,7 +552,7 @@ export function setCustNote(key, note) { db.custNotes[key] = note; save(); }
 
 export function fill(body, o) {
   const items = o.lines.map(l => `${item(l.sku).name}${l.qty > 1 ? ` ×${l.qty}` : ''}`).join(' + ');
-  const v = { name: o.name.split(' ')[0], no: o.no, items, total: Number(o.total).toLocaleString('en-US'),
+  const v = { name: o.name.split(' ')[0], no: o.no, items, total: Number(o.swap ? codOf(o) : o.total).toLocaleString('en-US'),
     payment: o.payment === 'cod' ? 'الدفع عند الاستلام' : 'مدفوع أونلاين', address: o.delivery === 'pickup' ? 'استلام من عندنا' : `${o.address}، ${o.gov}`,
     tracking: o.tracking || '—' };
   return body.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
@@ -671,7 +768,7 @@ if (cloud) {
   const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
   linkType = h.get('type') || q.get('type');
   linkError = h.get('error_description') || q.get('error_description');
-  const { createClient } = await (await import('./libs.js?v=58')).lib('supabase');
+  const { createClient } = await (await import('./libs.js?v=59')).lib('supabase');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true } });
   session = (await sb.auth.getSession()).data.session;
   // a whole day without a touch on this device: ask for the password again

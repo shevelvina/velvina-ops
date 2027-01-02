@@ -1,6 +1,6 @@
 // Order confirmation on WhatsApp (Meta's official API). The wa-confirm server function sends and decides;
 // this file only shows where each order stands, and lets a person answer.
-import * as S from './store.js?v=58';
+import * as S from './store.js?v=59';
 
 let board = { on: false, orders: {}, chats: [] }, link = null, at = 0, loading = false, linkAt = 0;
 const STATE = {
